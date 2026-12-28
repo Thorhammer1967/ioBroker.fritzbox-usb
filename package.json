@@ -42,7 +42,7 @@
   ],
   "scripts": {
     "lint": "eslint .",
-    "test": "npm run test:package",
+    "test": "mocha test/unit --exit && npm run test:package",
     "test:package": "mocha test/package --exit",
     "test:integration": "mocha test/integration --exit",
     "release": "release-script"

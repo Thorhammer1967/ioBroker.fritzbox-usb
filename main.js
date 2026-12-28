@@ -14,11 +14,27 @@ const T_HELLO = 0x0300,
     T_BULK_OUT = 0x0402,
     T_BULK_IN = 0x0403;
 const T_EP_RESET = 0x0406,
+    T_EP_ABORT = 0x0407,
     T_SET_CONFIG = 0x0305;
 const REPLY = 0x8000,
     NO_TAG = 0xffff;
 const ST_OK = 0,
-    ST_MORE = 1;
+    ST_MORE = 1,
+    ST_CANCELLED = 0x12;
+// bulk IN errors tolerated within the window before the session is dropped
+const IN_ERR_WINDOW = 10000,
+    IN_ERR_MAX = 20;
+// CP210x vendor requests (Silicon Labs AN571)
+const CP_IFC_ENABLE = 0x00,
+    CP_SET_LINE_CTL = 0x03,
+    CP_SET_MHS = 0x07,
+    CP_SET_FLOW = 0x13,
+    CP_GET_FLOW = 0x14,
+    CP_SET_BAUDRATE = 0x1e;
+const VID_SILABS = 0x10c4,
+    VID_FTDI = 0x0403,
+    VID_WCH = 0x1a86,
+    VID_ESPRESSIF = 0x303a;
 const MAX_BULK_IN = 4096;
 const TAG_SETUP = 0xf000,
     TAG_HEALTH = 0xe000,
@@ -159,8 +175,55 @@ function bulkIn(tag, pipeByte, length = MAX_BULK_IN) {
 function epReset(tag, pipeByte) {
     return msg(T_EP_RESET, tag, 0, Buffer.from([pipeByte]));
 }
+function epAbort(tag, pipeByte) {
+    return msg(T_EP_ABORT, tag, 0, Buffer.from([pipeByte]));
+}
 function setConfig(tag, value) {
     return msg(T_SET_CONFIG, tag, 0, Buffer.from([value]));
+}
+
+// ---- USB configuration descriptor -> where the serial stream lives ----
+function chooseLayout(vid, cfg) {
+    const ifs = [];
+    let cur = null;
+    for (let i = 0; i + 2 <= cfg.length;) {
+        const len = cfg[i],
+            type = cfg[i + 1];
+        if (len < 2 || i + len > cfg.length) {
+            break;
+        }
+        if (type === 4 && len >= 9) {
+            cur = { num: cfg[i + 2], alt: cfg[i + 3], cls: cfg[i + 5], sub: cfg[i + 6], eps: [] };
+            ifs.push(cur);
+        } else if (type === 5 && len >= 7 && cur) {
+            cur.eps.push({ addr: cfg[i + 2], attr: cfg[i + 3] & 3 });
+        }
+        i += len;
+    }
+    const bulk = (itf, dir) => itf.eps.find(e => e.attr === 2 && (e.addr & 0x80) === dir);
+    const usable = ifs.filter(f => f.alt === 0 && bulk(f, 0) && bulk(f, 0x80));
+    const cdc = usable.find(f => f.cls === 0x0a);
+    let driver, data, ctrlIf;
+    if (cdc) {
+        driver = 'cdc-acm';
+        data = cdc;
+        const comm = ifs.find(f => f.cls === 0x02 && f.sub === 0x02);
+        ctrlIf = comm ? comm.num : 0;
+    } else {
+        if (vid === VID_FTDI || vid === VID_WCH) {
+            throw new Error('FTDI and CH34x adapters are not supported yet');
+        }
+        driver = vid === VID_SILABS ? 'cp210x' : 'raw';
+        data = usable.find(f => f.cls === 0xff) || usable[0];
+        if (!data) {
+            throw new Error('no interface with a bulk IN/OUT pair');
+        }
+        ctrlIf = data.num;
+    }
+    const epOut = bulk(data, 0).addr,
+        epIn = bulk(data, 0x80).addr;
+    // pipe byte = transfer type (2 = bulk) << 4 | endpoint address
+    return { driver, ctrlIf, pipeOut: 0x20 | epOut, pipeIn: 0x20 | epIn };
 }
 
 // ---- HTTP Digest Auth (FRITZ!Box AURA SOAP on :49000) ----
@@ -346,15 +409,7 @@ class AuraBridge {
         this.vid = parseInt(cfg.vid, 16);
         this.pid = parseInt(cfg.pid, 16);
         this.nonceState = {};
-        this._dbgBuf = [];
-        this.dbg = line => {
-            const full = `[soap-debug] ${line}`;
-            if (this.log) {
-                this.log(full);
-            } else {
-                this._dbgBuf.push(full);
-            }
-        };
+        this.dbg = line => this.adapter.log.debug(`[soap] ${line}`);
         this.sock = null;
         this.reader = new LinkReader();
         this.reader.onMsg = m => this.onMsg(m);
@@ -373,6 +428,10 @@ class AuraBridge {
         this._lastRestart = 0;
         this._foreignSince = 0;
         this.layout = null;
+        this.ready = false;
+        this.maxOut = 4096;
+        this.inErrors = [];
+        this.handle = null;
     }
 
     log(msg) {
@@ -441,7 +500,7 @@ class AuraBridge {
         const minGap = (Number(this.cfg.restartMinInterval) || 60) * 1000;
         const wait = this._lastRestart + minGap - Date.now();
         if (wait > 0) {
-            this.log(`restart requested (${reason}), Rate-Limit: warte ${Math.round(wait / 1000)}s`);
+            this.log(`restart requested (${reason}), rate limit: waiting ${Math.round(wait / 1000)}s`);
             await new Promise(r => this.adapter.setTimeout(r, wait));
         }
         this.log(`restart USB remote port via web API: ${reason}`);
@@ -467,7 +526,7 @@ class AuraBridge {
             }
             await new Promise(r => this.adapter.setTimeout(r, 2000));
             await web.setAura({ enabled: '1' });
-            this.log('USB-Fernanschluss wieder eingeschaltet');
+            this.log('USB remote port enabled again');
         } finally {
             await web.logout();
         }
@@ -482,12 +541,6 @@ class AuraBridge {
                 this.log(`decrypt(password) failed: ${e.message}`);
             }
         }
-        for (const l of this._dbgBuf.splice(0)) {
-            this.log(l);
-        }
-        this.log(
-            `cfg-Check: user=${JSON.stringify(this.cfg.user)} pwlen=${this.cfg.password ? this.cfg.password.length : 0} pwEncrypted=${String(this.cfg.password || '').startsWith('$/')}`,
-        );
         // TCP server for local clients (e.g. Zigbee2MQTT) first
         this.tcpServer = net.createServer(sock => this.onClient(sock));
         await new Promise((res, rej) => {
@@ -527,11 +580,10 @@ class AuraBridge {
         sock.on('data', d => {
             this.stats.tx += d.length;
             this.flushStats('info.txBytes', 'tx');
-            if (this.sock && !this.stopped) {
+            for (let i = 0; this.ready && i < d.length; i += this.maxOut) {
                 this.outTag = (this.outTag % TAG_OUT_SPAN) + 1;
-                const tag = this.outTag;
-                this.outPending.set(tag, Date.now());
-                this.sock.write(bulkOut(tag, this.pipeOut(), d));
+                this.outPending.set(this.outTag, Date.now());
+                this.send(bulkOut(this.outTag, this.layout.pipeOut, d.subarray(i, i + this.maxOut)));
             }
         });
         sock.on('close', () => {
@@ -544,13 +596,6 @@ class AuraBridge {
         sock.on('error', () => {});
     }
 
-    pipeOut() {
-        return this.layout ? this.layout.pipeOut : 0x21;
-    }
-    pipeIn() {
-        return this.layout ? this.layout.pipeIn : 0xa1;
-    }
-
     async connectLoop() {
         while (!this.stopped) {
             try {
@@ -560,6 +605,8 @@ class AuraBridge {
                     this.log(`session ended: ${e.message}`);
                 }
             }
+            // releases socket and timers if the session failed halfway
+            this.teardown();
             if (!this.stopped) {
                 this.adapter.setState('info.connection', false, true);
                 this.adapter.setState('info.status', 'waiting for device...', true);
@@ -571,13 +618,17 @@ class AuraBridge {
     }
 
     async session() {
+        if (this.vid === 0x0403 || (this.vid === 0x1a86 && (this.pid === 0x7523 || this.pid === 0x5523))) {
+            this.adapter.setState('info.status', 'FTDI and CH34x adapters are not supported yet', true);
+            throw new Error('FTDI and CH34x adapters are not supported yet');
+        }
         let dev;
         try {
             dev = await this.findDevice();
         } catch (e) {
-            // aurad antwortet nicht auf SOAP -> USB-Fernanschluss evtl. aus oder aurad gehaengt
+            // no SOAP answer: remote USB port switched off or aurad hung
             this.adapter.setState('info.status', `SOAP error: ${e.message}`, true);
-            await this.restartAura(`aurad antwortet nicht (${e.message.slice(0, 60)})`);
+            await this.restartAura(`aurad does not answer (${e.message.slice(0, 60)})`);
             throw e;
         }
         if (dev.notFound) {
@@ -588,20 +639,20 @@ class AuraBridge {
             const stealAfter = Number(this.cfg.stealAfter) || 0;
             const ourIp = await this.getOurIp();
             if (dev.clientIp && dev.clientIp === ourIp) {
-                // eigene abgestuerzte Session haelt das Geraet noch -> freigeben
+                // our own crashed session still holds the device
                 this._foreignSince = 0;
-                await this.restartAura(`Gerät noch an uns gebunden (${dev.clientIp}, Status ${dev.status})`);
+                await this.restartAura(`device still bound to us (${dev.clientIp}, status ${dev.status})`);
             } else if (stealAfter > 0) {
                 const now = Date.now();
                 this._foreignSince = this._foreignSince || now;
                 const held = (now - this._foreignSince) / 1000;
                 if (held >= stealAfter) {
                     this._foreignSince = 0;
-                    await this.restartAura(`Gerät ${Math.round(held)}s von ${dev.clientIp || '?'} belegt`);
+                    await this.restartAura(`device held by ${dev.clientIp || '?'} for ${Math.round(held)}s`);
                 } else {
                     this.adapter.setState(
                         'info.status',
-                        `device in use by ${dev.clientIp || '?'},, takeover in ${Math.round(stealAfter - held)}s`,
+                        `device in use by ${dev.clientIp || '?'}, takeover in ${Math.round(stealAfter - held)}s`,
                         true,
                     );
                 }
@@ -616,41 +667,40 @@ class AuraBridge {
         }
         this._foreignSince = 0;
         // data link
-        this.sock = net.createConnection({ host: this.cfg.box, port: AURA_PORT });
-        this.sock.setNoDelay(true);
+        const sock = net.createConnection({ host: this.cfg.box, port: AURA_PORT });
+        this.sock = sock;
+        sock.setNoDelay(true);
+        const closed = new Promise(res => sock.once('close', () => res()));
         await new Promise((res, rej) => {
-            this.sock.once('connect', res);
-            this.sock.once('error', e => {
-                try {
-                    this.sock.destroy();
-                } catch {
-                    // ignore
-                }
-                rej(e);
-            });
+            sock.once('connect', res);
+            sock.once('error', rej);
         });
         this.reader = new LinkReader();
         this.reader.onMsg = m => this.onMsg(m);
-        this.sock.on('data', c => this.reader.feed(c));
-        this.sock.on('close', () => this.teardown());
-        this.sock.on('error', () => this.teardown());
+        const reader = this.reader;
+        sock.on('data', c => reader.feed(c));
+        // a late event of an old socket must not tear down the next session
+        const lost = () => this.sock === sock && this.teardown();
+        sock.on('close', lost);
+        sock.on('error', lost);
 
         const ackP = this.reader.request(T_HELLO | REPLY, NO_TAG);
         ackP.catch(() => {}); // unhandled-rejection-Schutz; race unten konsumiert ggf. noch
-        this.sock.write(hello());
-        // ConnectDevice muss vom selben IPv4 kommen wie die TCP-Verbindung;
-        // 300 ms warten stellt sicher, dass die Box die TCP-Verbindung geparkt hat.
+        this.send(hello());
+        // ConnectDevice must come from the same IPv4 as the TCP connection;
+        // 300 ms make sure the box has parked that connection
         await new Promise(r => this.adapter.setTimeout(r, 300));
         for (let attempt = 0; attempt < 5; attempt++) {
             try {
                 await this.soap('ConnectDevice', { NewDeviceHandle: dev.handle });
+                this.handle = dev.handle;
                 break;
             } catch (e) {
                 if (attempt === 4) {
                     throw e;
                 }
                 this.log(
-                    `ConnectDevice Versuch ${attempt + 1} fehlgeschlagen (${e.message.slice(0, 60)}), Retry in ${(attempt + 1) * 2}s`,
+                    `ConnectDevice attempt ${attempt + 1} failed (${e.message.slice(0, 60)}), retry in ${(attempt + 1) * 2}s`,
                 );
                 await new Promise(r => this.adapter.setTimeout(r, (attempt + 1) * 2000));
             }
@@ -664,24 +714,22 @@ class AuraBridge {
         }
         const maxOut = Math.min(ack.raw.readUInt16LE(32) || 4096, 8192);
         this.maxCtrl = ack.raw.readUInt16LE(34) || 255;
-        this.log(`AURA-Session aufgebaut: Handle ${dev.handle}, max_out=${maxOut}`);
+        this.log(`AURA session established: handle ${dev.handle}, max_out=${maxOut}`);
 
+        this.maxOut = maxOut;
         this.layout = await this.readLayout();
-        await this.reader.request(this.send(setConfig(TAG_SETUP + 1, 1)), T_SET_CONFIG | REPLY, 5000).catch(() => {});
-        await new Promise(r => this.adapter.setTimeout(r, 300));
-        for (const [tag, ep] of [
-            [TAG_SETUP + 2, this.layout.epOut],
-            [TAG_SETUP + 3, this.layout.epIn],
-        ]) {
-            this.sock.write(epReset(tag, ep));
-            await new Promise(r => this.adapter.setTimeout(r, 200));
-        }
+        await this.request(setConfig(TAG_SETUP + 1, 1), T_SET_CONFIG);
+        await this.request(epReset(TAG_SETUP + 2, this.layout.pipeOut), T_EP_RESET);
+        await this.request(epReset(TAG_SETUP + 3, this.layout.pipeIn), T_EP_RESET);
         await this.lineSetup();
+        this.inErrors = [];
+        this.outPending.clear();
         this.stats.sessions++;
         this.inPosted = 0;
         for (let i = 0; i < 4; i++) {
             this.postIn();
         }
+        this.ready = true;
         this.adapter.setState('info.connection', true, true);
         this.adapter.setState(
             'info.status',
@@ -693,18 +741,24 @@ class AuraBridge {
         // health monitor
         this.healthTimer = this.adapter.setInterval(() => this.healthCheck(), 10000);
         // wait until socket closes
-        await new Promise(res => {
-            this.sock.once('close', res);
-            this._sessionEnd = res;
-        });
+        await closed;
     }
 
     send(buf) {
+        if (!this.sock) {
+            throw new Error('AURA connection closed');
+        }
         this.sock.write(buf);
-        return buf.readUInt16LE(4);
     }
 
-    // eigene IP, die die Box als AURA-Client meldet (novag: our_ip)
+    // send a request and wait for its reply (same tag)
+    request(buf, type) {
+        const reply = this.reader.request(type | REPLY, buf.readUInt16LE(4), 5000);
+        this.send(buf);
+        return reply;
+    }
+
+    // our own IP as the box reports it for AURA clients
     getOurIp() {
         if (this._ourIp) {
             return Promise.resolve(this._ourIp);
@@ -731,66 +785,57 @@ class AuraBridge {
         }
         const total = head.readUInt16LE(2);
         const cfg = await this.ctrl(0x80, 6, 0x0200, 0, Math.min(total, this.maxCtrl || 255));
-        return this.parseLayout(cfg);
-    }
-
-    parseLayout(cfg) {
-        // erstes Bulk-OUT (addr ohne 0x80) und Bulk-IN (addr mit 0x80) suchen + Control-Interface
-        let epOut = 0x01,
-            epIn = 0x81,
-            ctrlIf = 0;
-        for (let i = 0; i + 7 <= cfg.length; i++) {
-            if (cfg[i] === 5 && cfg[i + 1] === 0x07) {
-                // endpoint descriptor
-                const addr = cfg[i + 2],
-                    attr = cfg[i + 3];
-                if ((attr & 3) === 2 && (addr & 0x80) === 0) {
-                    epOut = addr;
-                }
-                if ((attr & 3) === 2 && (addr & 0x80) !== 0) {
-                    epIn = addr;
-                }
-            }
-            if (cfg[i] === 4 && cfg[i + 1] === 0x04) {
-                ctrlIf = cfg[i + 2];
-            } // interface descriptor
-        }
-        return { epOut, epIn, pipeOut: ((2 & 3) << 4) | epOut, pipeIn: ((2 & 3) << 4) | epIn, ctrlIf };
+        return chooseLayout(parseInt(this.cfg.vid, 16), cfg);
     }
 
     async ctrl(bm, req, value, index, length = 0, data = Buffer.alloc(0)) {
         this.ctrlN = (this.ctrlN + 1) & 0x0fff;
         const tag = TAG_CTRL + this.ctrlN;
-        const p = this.reader.request(T_CONTROL | REPLY, tag, 5000);
-        this.sock.write(control(tag, bm, req, value, index, length, data));
-        const m = await p;
+        const m = await this.request(control(tag, bm, req, value, index, length, data), T_CONTROL);
         if (m.status !== ST_OK) {
             throw new Error(`control failed status 0x${m.status.toString(16)}`);
         }
         return m.data;
     }
 
+    // like Linux open(): baud rate, 8N1, no handshake, then DTR/RTS
     async lineSetup() {
-        const L = this.layout,
-            ifc = L.ctrlIf,
-            baud = this.cfg.baud;
-        // generisch: CDC SET_LINE_CODING (funktioniert für die meisten Sticks)
-        try {
+        const { driver, ctrlIf } = this.layout,
+            baud = Number(this.cfg.baud) || 115200;
+        if (driver === 'cdc-acm') {
             const line = Buffer.alloc(7);
             line.writeUInt32LE(baud, 0);
-            line[4] = 0;
-            line[5] = 0;
             line[6] = 8;
-            await this.ctrl(0x21, 0x20, 0, ifc, 0, line);
-        } catch (e) {
-            this.log(`SET_LINE_CODING fehlgeschlagen (${e.message}) — fahre ohne fort`);
+            await this.ctrl(0x21, 0x20, 0, ctrlIf, 0, line);
+            // Espressif turns DTR/RTS changes into chip resets: leave them alone there
+            if (parseInt(this.cfg.vid, 16) !== VID_ESPRESSIF) {
+                await this.ctrl(0x21, 0x22, 3, ctrlIf);
+            }
+        } else if (driver === 'cp210x') {
+            const rate = Buffer.alloc(4);
+            rate.writeUInt32LE(baud, 0);
+            await this.ctrl(0x41, CP_IFC_ENABLE, 1, ctrlIf);
+            await this.ctrl(0x41, CP_SET_BAUDRATE, 0, ctrlIf, 0, rate);
+            await this.ctrl(0x41, CP_SET_LINE_CTL, 0x0800, ctrlIf); // 8N1
+            const flow = await this.ctrl(0xc1, CP_GET_FLOW, 0, ctrlIf, 16);
+            if (flow.length !== 16) {
+                throw new Error(`GET_FLOW returned ${flow.length} bytes`);
+            }
+            const next = Buffer.from(flow);
+            // no hardware or XON/XOFF handshake, DTR and RTS static on
+            next.writeUInt32LE(((flow.readUInt32LE(0) & ~0x7b) | 0x01) >>> 0, 0);
+            next.writeUInt32LE(((flow.readUInt32LE(4) & ~0xc3) | 0x40) >>> 0, 4);
+            next.writeUInt32LE(128, 8);
+            next.writeUInt32LE(128, 12);
+            await this.ctrl(0x41, CP_SET_FLOW, 0, ctrlIf, 0, next);
+            await this.ctrl(0x41, CP_SET_MHS, 0x0303, ctrlIf);
         }
     }
 
     postIn() {
         this.inTag = (this.inTag + 1) % TAG_IN_SPAN;
         this.inPosted++;
-        this.sock.write(bulkIn(TAG_IN_BASE + this.inTag, this.pipeIn(), MAX_BULK_IN));
+        this.send(bulkIn(TAG_IN_BASE + this.inTag, this.layout.pipeIn, MAX_BULK_IN));
     }
 
     onMsg(m) {
@@ -806,11 +851,23 @@ class AuraBridge {
                 }
                 if (m.status === ST_OK) {
                     this.inPosted--;
-                    this.postIn();
+                    if (this.ready) {
+                        this.postIn();
+                    }
                 }
             } else {
                 this.inPosted--;
-                this.postIn();
+                if (m.status === ST_CANCELLED || !this.ready) {
+                    return;
+                }
+                const now = Date.now();
+                this.inErrors = this.inErrors.filter(t => now - t < IN_ERR_WINDOW).concat(now);
+                if (this.inErrors.length > IN_ERR_MAX) {
+                    this.log(`bulk IN failing repeatedly, last status 0x${m.status.toString(16)}`);
+                    this.teardown();
+                } else {
+                    this.postIn();
+                }
             }
         } else if (m.type === (T_BULK_OUT | REPLY)) {
             this.outPending.delete(m.tag);
@@ -827,15 +884,14 @@ class AuraBridge {
         try {
             this.ctrlN = (this.ctrlN + 1) & 0x0fff;
             const tag = TAG_HEALTH + this.ctrlN;
-            const p = this.reader.request(T_CONTROL | REPLY, tag, 5000);
-            this.sock.write(control(tag, 0x80, 6, 0x0100, 0, 18));
-            await p;
+            await this.request(control(tag, 0x80, 6, 0x0100, 0, 18), T_CONTROL);
         } catch {
             this.teardown();
         }
     }
 
     teardown() {
+        this.ready = false;
         if (this.healthTimer) {
             this.adapter.clearInterval(this.healthTimer);
             this.healthTimer = null;
@@ -852,18 +908,34 @@ class AuraBridge {
             this.sock = null;
         }
         this.adapter.setState('info.connection', false, true);
-        // WICHTIG (novag aura_bridge.py): nach einem Verbindungsabbruch NIEMALS
-        // DisconnectDevice senden — das haengt den aurad auf der Box. Stattdessen
-        // beim naechsten session()-Lauf via restartAura freigeben.
-        if (this._sessionEnd) {
-            const r = this._sessionEnd;
-            this._sessionEnd = null;
-            r();
+        // never send DisconnectDevice after a dropped link, it hangs aurad;
+        // the next session() frees the device via restartAura
+    }
+
+    // only on a healthy link: DisconnectDevice after a dropped link hangs the box daemon
+    async release() {
+        const { pipeIn, pipeOut, driver, ctrlIf } = this.layout;
+        this.ready = false;
+        await this.request(epAbort(TAG_SETUP + 8, pipeIn), T_EP_ABORT);
+        await this.request(epAbort(TAG_SETUP + 9, pipeOut), T_EP_ABORT);
+        if (driver === 'cp210x') {
+            await this.ctrl(0x41, CP_SET_MHS, 0x0300, ctrlIf);
+            await this.ctrl(0x41, CP_IFC_ENABLE, 0, ctrlIf);
+        }
+        if (this.sock) {
+            await this.soap('DisconnectDevice', { NewDeviceHandle: this.handle });
         }
     }
 
-    stop() {
+    async stop() {
         this.stopped = true;
+        if (this.ready) {
+            // js-controller kills slow unloads, so give up after 3 s
+            await Promise.race([
+                this.release().catch(e => this.log(`release failed: ${e.message}`)),
+                new Promise(r => this.adapter.setTimeout(r, 3000)),
+            ]);
+        }
         if (this.reconnectTimer) {
             this.adapter.clearTimeout(this.reconnectTimer);
         }
@@ -898,10 +970,7 @@ function startAdapter(options = {}) {
                 bridge.start().catch(e => adapter.log.error(`start error: ${e.message}`));
             },
             unload: callback => {
-                if (bridge) {
-                    bridge.stop();
-                }
-                callback();
+                Promise.resolve(bridge && bridge.stop()).finally(callback);
             },
         }),
     );
@@ -909,6 +978,7 @@ function startAdapter(options = {}) {
 
 if (require.main !== module) {
     module.exports = startAdapter;
+    module.exports.internals = { chooseLayout, AuraBridge };
 } else {
     startAdapter();
 }

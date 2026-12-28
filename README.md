@@ -22,6 +22,14 @@ Manufacturer: [AVM FRITZ!Box](https://avm.de/produkte/fritzbox/) — USB remote 
 | Local TCP port | e.g. `9100` → in Zigbee2MQTT: `tcp://<iobroker-ip>:9100` |
 | Baud rate | usually `115200` |
 
+## Supported USB devices
+- CP210x (e.g. many Zigbee and Thread sticks, `10c4:ea60`)
+- CDC ACM devices such as ESP32-C6 or nRF52840
+
+FTDI and CH34x adapters are not supported yet.
+
+Tested against the simulated FRITZ!Box from [novag/ha-fritzbox-usb-bridge](https://github.com/novag/ha-fritzbox-usb-bridge); not yet verified with every stick on real hardware.
+
 ## Usage in Zigbee2MQTT
 
 ```yaml
@@ -31,6 +39,10 @@ serial:
 
 ## Changelog
 
+### **WORK IN PROGRESS**
+- Fixed CP210x sticks not working, wrong endpoint detection, crash and failing reconnect after a dropped connection
+- FTDI and CH34x adapters are now rejected with a clear message
+- The device is released cleanly when the adapter stops
 
 ### 0.4.0
 - Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, `node:` requires, `this.setTimeout`/`this.setInterval`
