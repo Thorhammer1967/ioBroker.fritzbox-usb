@@ -218,9 +218,7 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
                                 // solange HA2 und uri zusammenpassen. Wir nehmen konsistent "/upnp/control/aura".
                                 const auth = `Digest username="${esc(user)}", realm="${esc(m[1])}", nonce="${esc(m[2])}", uri="/upnp/control/aura", response="${resp}", algorithm=MD5, qop=auth, nc=${nc}, cnonce="${cnonce}"`;
                                 if (dbg) {
-                                    dbg(
-                                        `digest action=${action} user=${user} pwlen=${pass ? pass.length : 0} pwIsEnc=${String(pass).startsWith('$/')} nc=${nc} ha1=${ha1} nonce=${m[2]} resp=${resp}`,
-                                    );
+                                    dbg(`digest action=${action} user=${user} nc=${nc}`);
                                 }
                                 doReq(auth);
                                 return;
@@ -508,7 +506,7 @@ class AuraBridge {
                 await this.adapter.registerUsedResource('tcpPort', { port, bind: '0.0.0.0' });
             }
         } catch (e) {
-            this.log.warn(`registerUsedResource failed: ${e.message}`);
+            this.log(`registerUsedResource failed: ${e.message}`);
         }
         this.adapter.setState('info.connection', false, true);
         this.adapter.setState('info.client', false, true);
@@ -693,7 +691,7 @@ class AuraBridge {
         this.log(`Bridge ready on port ${Number(this.cfg.listenPort) || 9100}`);
 
         // health monitor
-        this.healthTimer = this.setInterval(() => this.healthCheck(), 10000);
+        this.healthTimer = this.adapter.setInterval(() => this.healthCheck(), 10000);
         // wait until socket closes
         await new Promise(res => {
             this.sock.once('close', res);
@@ -839,7 +837,7 @@ class AuraBridge {
 
     teardown() {
         if (this.healthTimer) {
-            clearInterval(this.healthTimer);
+            this.adapter.clearInterval(this.healthTimer);
             this.healthTimer = null;
         }
         if (this.reader) {
