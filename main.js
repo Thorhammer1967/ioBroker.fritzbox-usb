@@ -324,7 +324,7 @@ class LinkReader {
         return new Promise((resolve, reject) => {
             const w = { type, tag, resolve, reject };
             this.waiters.push(w);
-            w.timer = this.setTimeout(() => {
+            w.timer = setTimeout(() => {
                 const i = this.waiters.indexOf(w);
                 if (i >= 0) {
                     this.waiters.splice(i, 1);
@@ -444,7 +444,7 @@ class AuraBridge {
         const wait = this._lastRestart + minGap - Date.now();
         if (wait > 0) {
             this.log(`restart requested (${reason}), Rate-Limit: warte ${Math.round(wait / 1000)}s`);
-            await new Promise(r => this.setTimeout(r, wait));
+            await new Promise(r => this.adapter.setTimeout(r, wait));
         }
         this.log(`restart USB remote port via web API: ${reason}`);
         this._lastRestart = Date.now();
@@ -465,9 +465,9 @@ class AuraBridge {
                 if (!alive) {
                     break;
                 }
-                await new Promise(r => this.setTimeout(r, 1000));
+                await new Promise(r => this.adapter.setTimeout(r, 1000));
             }
-            await new Promise(r => this.setTimeout(r, 2000));
+            await new Promise(r => this.adapter.setTimeout(r, 2000));
             await web.setAura({ enabled: '1' });
             this.log('USB-Fernanschluss wieder eingeschaltet');
         } finally {
@@ -566,7 +566,7 @@ class AuraBridge {
                 this.adapter.setState('info.connection', false, true);
                 this.adapter.setState('info.status', 'waiting for device...', true);
                 await new Promise(r => {
-                    this.reconnectTimer = this.setTimeout(r, 5000);
+                    this.reconnectTimer = this.adapter.setTimeout(r, 5000);
                 });
             }
         }
@@ -642,7 +642,7 @@ class AuraBridge {
         this.sock.write(hello());
         // ConnectDevice muss vom selben IPv4 kommen wie die TCP-Verbindung;
         // 300 ms warten stellt sicher, dass die Box die TCP-Verbindung geparkt hat.
-        await new Promise(r => this.setTimeout(r, 300));
+        await new Promise(r => this.adapter.setTimeout(r, 300));
         for (let attempt = 0; attempt < 5; attempt++) {
             try {
                 await this.soap('ConnectDevice', { NewDeviceHandle: dev.handle });
@@ -654,12 +654,12 @@ class AuraBridge {
                 this.log(
                     `ConnectDevice Versuch ${attempt + 1} fehlgeschlagen (${e.message.slice(0, 60)}), Retry in ${(attempt + 1) * 2}s`,
                 );
-                await new Promise(r => this.setTimeout(r, (attempt + 1) * 2000));
+                await new Promise(r => this.adapter.setTimeout(r, (attempt + 1) * 2000));
             }
         }
         const ack = await Promise.race([
             ackP,
-            new Promise((_, rej) => this.setTimeout(() => rej(new Error('HELLO-ACK timeout')), 10000)),
+            new Promise((_, rej) => this.adapter.setTimeout(() => rej(new Error('HELLO-ACK timeout')), 10000)),
         ]);
         if (ack.status !== 0 || ack.raw.length < 36) {
             throw new Error(`unexpected hello ack (status=${ack.status}, len=${ack.raw.length})`);
@@ -670,13 +670,13 @@ class AuraBridge {
 
         this.layout = await this.readLayout();
         await this.reader.request(this.send(setConfig(TAG_SETUP + 1, 1)), T_SET_CONFIG | REPLY, 5000).catch(() => {});
-        await new Promise(r => this.setTimeout(r, 300));
+        await new Promise(r => this.adapter.setTimeout(r, 300));
         for (const [tag, ep] of [
             [TAG_SETUP + 2, this.layout.epOut],
             [TAG_SETUP + 3, this.layout.epIn],
         ]) {
             this.sock.write(epReset(tag, ep));
-            await new Promise(r => this.setTimeout(r, 200));
+            await new Promise(r => this.adapter.setTimeout(r, 200));
         }
         await this.lineSetup();
         this.stats.sessions++;
@@ -867,7 +867,7 @@ class AuraBridge {
     stop() {
         this.stopped = true;
         if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
+            this.adapter.clearTimeout(this.reconnectTimer);
         }
         this.teardown();
         if (this.tcpServer) {
