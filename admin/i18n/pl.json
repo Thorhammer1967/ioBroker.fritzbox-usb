@@ -8,5 +8,8 @@
   "Local TCP port (e.g. for Zigbee2MQTT, default 9100)": "Lokalny port TCP (np. dla Zigbee2MQTT, domyślnie 9100)",
   "Baud rate": "Szybkość transmisji",
   "Take over device after (s, 0 = never)": "Przejmij urządzenie po (s, 0 = nigdy)",
-  "Min. interval between auto-restarts (s)": "Min. odstęp między automatycznymi restartami (s)"
+  "Min. interval between auto-restarts (s)": "Min. odstęp między automatycznymi restartami (s)",
+  "Test login": "Testuj logowanie",
+  "USB device (search; empty = use the ID fields)": "Urządzenie USB (szukaj; puste = pola ID)",
+  "Listen address (0.0.0.0 = whole network, no password!)": "Adres nasłuchu (0.0.0.0 = cała sieć, bez hasła!)"
 }

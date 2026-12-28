@@ -8,5 +8,8 @@
   "Local TCP port (e.g. for Zigbee2MQTT, default 9100)": "本地 TCP 端口（例如用于 Zigbee2MQTT，默认 9100）",
   "Baud rate": "波特率",
   "Take over device after (s, 0 = never)": "接管设备前等待时间（秒，0 = 从不）",
-  "Min. interval between auto-restarts (s)": "自动重启最小间隔（秒）"
+  "Min. interval between auto-restarts (s)": "自动重启最小间隔（秒）",
+  "Test login": "测试登录",
+  "USB device (search; empty = use the ID fields)": "USB 设备（搜索；留空 = 使用 ID 字段）",
+  "Listen address (0.0.0.0 = whole network, no password!)": "监听地址（0.0.0.0 = 整个网络，无密码！）"
 }

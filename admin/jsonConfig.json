@@ -29,6 +29,34 @@
       "lg": 4,
       "xl": 4
     },
+    "_testLogin": {
+      "type": "sendTo",
+      "command": "testLogin",
+      "label": "Test login",
+      "variant": "outlined",
+      "jsonData": "{\"box\": ${JSON.stringify(data.box || \"\")}, \"user\": ${JSON.stringify(data.user || \"\")}, \"password\": ${JSON.stringify(data.password || \"\")}}",
+      "disabled": "!_alive",
+      "xs": 12,
+      "sm": 6,
+      "md": 4,
+      "lg": 4,
+      "xl": 4,
+      "newLine": true
+    },
+    "device": {
+      "type": "selectSendTo",
+      "command": "listDevices",
+      "label": "USB device (search; empty = use the ID fields)",
+      "jsonData": "{\"box\": ${JSON.stringify(data.box || \"\")}}",
+      "alsoDependsOn": [
+        "box"
+      ],
+      "xs": 12,
+      "sm": 6,
+      "md": 8,
+      "lg": 8,
+      "xl": 8
+    },
     "vid": {
       "type": "text",
       "label": "USB vendor ID (hex, e.g. 10c4)",
@@ -64,6 +92,16 @@
       "md": 4,
       "min": 1,
       "max": 65535,
+      "lg": 4,
+      "xl": 4
+    },
+    "listenHost": {
+      "type": "ip",
+      "label": "Listen address (0.0.0.0 = whole network, no password!)",
+      "listenOnAllPorts": true,
+      "xs": 12,
+      "sm": 6,
+      "md": 4,
       "lg": 4,
       "xl": 4
     },

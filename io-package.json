@@ -41,7 +41,7 @@
     "enabled": false,
     "readme": "https://github.com/Thorhammer1967/ioBroker.fritzbox-usb/blob/main/README.md",
     "loglevel": "info",
-    "messagebox": false,
+    "messagebox": true,
     "restartAdapters": [],
     "stopBeforeUpdate": true,
     "connectionType": "local",
@@ -141,7 +141,10 @@
       {
         "admin": ">=7.6.20"
       }
-    ]
+    ],
+    "supportedMessages": {
+      "custom": true
+    }
   },
   "native": {
     "box": "",
@@ -153,7 +156,9 @@
     "listenPort": 9100,
     "baud": 115200,
     "stealAfter": 0,
-    "restartMinInterval": 60
+    "restartMinInterval": 60,
+    "device": "",
+    "listenHost": "0.0.0.0"
   },
   "instanceObjects": [
     {

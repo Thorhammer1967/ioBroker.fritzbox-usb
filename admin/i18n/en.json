@@ -8,5 +8,8 @@
   "Local TCP port (e.g. for Zigbee2MQTT, default 9100)": "Local TCP port (e.g. for Zigbee2MQTT, default 9100)",
   "Baud rate": "Baud rate",
   "Take over device after (s, 0 = never)": "Take over device after (s, 0 = never)",
-  "Min. interval between auto-restarts (s)": "Min. interval between auto-restarts (s)"
+  "Min. interval between auto-restarts (s)": "Min. interval between auto-restarts (s)",
+  "Test login": "Test login",
+  "USB device (search; empty = use the ID fields)": "USB device (search; empty = use the ID fields)",
+  "Listen address (0.0.0.0 = whole network, no password!)": "Listen address (0.0.0.0 = whole network, no password!)"
 }

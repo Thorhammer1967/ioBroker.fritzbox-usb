@@ -17,18 +17,20 @@ Manufacturer: [AVM FRITZ!Box](https://avm.de/produkte/fritzbox/) — USB remote 
 |---|---|
 | FRITZ!Box IP | e.g. `192.168.178.1` |
 | Username / Password | FRITZ!Box user with USB remote port permission |
+| Test login | checks the login without changing anything (instance must be running) |
+| USB device | search the devices offered by the box; empty = use the ID fields |
 | Vendor-ID / Product-ID (hex) | e.g. `10c4` / `ea60` (Sonoff Zigbee 3.0) — read from device manager or `lsusb` |
 | Serial number | optional, empty = first matching device |
 | Local TCP port | e.g. `9100` → in Zigbee2MQTT: `tcp://<iobroker-ip>:9100` |
+| Listen address | `0.0.0.0` = whole network. The TCP port has **no password**: anyone who can reach it can use the stick. Use a single address or `127.0.0.1` if possible |
 | Baud rate | usually `115200` |
 
 ## Supported USB devices
 - CP210x (e.g. many Zigbee and Thread sticks, `10c4:ea60`)
 - CDC ACM devices such as ESP32-C6 or nRF52840
+- FTDI (e.g. FT232R) and CH340/CH341 adapters
 
-FTDI and CH34x adapters are not supported yet.
-
-Tested against the simulated FRITZ!Box from [novag/ha-fritzbox-usb-bridge](https://github.com/novag/ha-fritzbox-usb-bridge); not yet verified with every stick on real hardware.
+**Testing status:** CP210x has been tested with real hardware (FRITZ!Box, CP210x Thread radio, OpenThread Border Router) in a short functional test, not yet in long-term operation. CDC ACM, FTDI and CH340 have **only been tested against the simulated FRITZ!Box** of [novag/ha-fritzbox-usb-bridge](https://github.com/novag/ha-fritzbox-usb-bridge). Feedback is welcome.
 
 ## Usage in Zigbee2MQTT
 
@@ -41,8 +43,13 @@ serial:
 
 ### **WORK IN PROGRESS**
 - Fixed CP210x sticks not working, wrong endpoint detection, crash and failing reconnect after a dropped connection
-- FTDI and CH34x adapters are now rejected with a clear message
-- The device is released cleanly when the adapter stops
+- Added FTDI and CH340/CH341 support (tested in the simulation only)
+- Security: the password hash is no longer written to the log (versions up to 0.4.0 did)
+- Fixed the release timeout when the adapter stops
+- The device is released cleanly when the adapter stops or the setup fails
+- Device search and login test in the settings, configurable listen address
+- 64 queued read requests, detection of stalled writes and dead TCP clients
+- Auto-recovery leaves a USB remote port switched off by the user alone and waits until the device is free
 
 ### 0.4.0
 - Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, `node:` requires, `this.setTimeout`/`this.setInterval`

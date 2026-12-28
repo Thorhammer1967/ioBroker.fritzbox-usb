@@ -36,6 +36,9 @@ const VID_SILABS = 0x10c4,
     VID_WCH = 0x1a86,
     VID_ESPRESSIF = 0x303a;
 const MAX_BULK_IN = 4096;
+// queued bulk IN requests; the box drops serial bytes when the queue runs dry (novag --depth)
+const IN_DEPTH = 64;
+const OUT_TIMEOUT = 10000;
 const TAG_SETUP = 0xf000,
     TAG_HEALTH = 0xe000,
     TAG_CTRL = 0xd000;
@@ -87,9 +90,7 @@ class FritzWeb {
         const sid = /<SID>([0-9a-f]+)<\/SID>/.exec(r2.body);
         if (!sid || /^0+$/.test(sid[1])) {
             const bt = /<BlockTime>(\d+)<\/BlockTime>/.exec(r2.body);
-            throw new Error(
-                `Web login failed: user=${JSON.stringify(this.user)} pwlen=${this.password ? this.password.length : 0} BlockTime=${bt ? bt[1] : '?'}`,
-            );
+            throw new Error(`Web login failed (block time ${bt ? bt[1] : '?'} s)`);
         }
         this.sid = sid[1];
     }
@@ -183,6 +184,97 @@ function setConfig(tag, value) {
 }
 
 // ---- USB configuration descriptor -> where the serial stream lives ----
+// FTDI vendor requests like Linux ftdi_sio
+const FT_RESET = 0,
+    FT_SET_MODEM_CTRL = 1,
+    FT_SET_FLOW_CTRL = 2,
+    FT_SET_BAUD_RATE = 3,
+    FT_SET_DATA = 4,
+    FT_SET_LATENCY_TIMER = 9;
+// how the chips encode a divisor's eighths
+const FT_FRAC = [0, 3, 2, 4, 1, 5, 6, 7];
+// CH340/CH341 vendor requests and registers like Linux ch341
+const CH_READ_VERSION = 0x5f,
+    CH_READ_REG = 0x95,
+    CH_WRITE_REG = 0x9a,
+    CH_SERIAL_INIT = 0xa1,
+    CH_MODEM_CTRL = 0xa4;
+const CH_CLOCK = 48000000;
+
+function ftdiDiv(divisor3) {
+    const d = (divisor3 >> 3) | (FT_FRAC[divisor3 & 7] << 14);
+    // 1.0 and 1.5 have their own codes
+    return d === 1 ? 0 : d === 0x4001 ? 1 : d;
+}
+
+// wValue and wIndex of SET_BAUD_RATE; bcd = bcdDevice (chip family), ports = interfaces on the chip
+function ftdiBaud(baud, bcd, ports, port) {
+    if (ports === 1 && bcd < 0x400) {
+        throw new Error(`FTDI chip 0x${bcd.toString(16)} (FT8U232AM or older) is not supported`);
+    }
+    const highSpeed =
+        ports > 1
+            ? bcd === 0x0700 || bcd === 0x0800 || bcd >= 0x2800
+            : (bcd >= 0x0900 && bcd < 0x1000) || bcd >= 0x2800;
+    let div;
+    if (highSpeed && baud >= 1200 && baud <= 12000000) {
+        div = ftdiDiv(Math.floor((8 * 120000000 + 5 * baud) / (10 * baud))) | 0x20000;
+    } else if (baud > 0 && baud <= 3000000 && !(highSpeed && baud >= 1200)) {
+        div = ftdiDiv(Math.floor((48000000 + baud) / (2 * baud)));
+    } else {
+        throw new Error(`${baud} baud is out of range for this FTDI chip`);
+    }
+    const index = div >> 16;
+    return [div & 0xffff, highSpeed || ports > 1 ? (index << 8) | port : index];
+}
+
+// FTDI puts 2 status bytes in front of every USB packet; pos = where this piece starts in the transfer
+function ftdiPayload(data, pos, maxp) {
+    const parts = [];
+    for (let i = 0; i < data.length;) {
+        const off = (pos + i) % maxp;
+        const end = Math.min(data.length, i + maxp - off);
+        if (off < 2) {
+            i = Math.min(end, i + 2 - off);
+        }
+        parts.push(data.subarray(i, end));
+        i = end;
+    }
+    return Buffer.concat(parts);
+}
+
+// CH34x prescaler (low byte) and divisor (high byte); limited = chips with a restricted prescaler
+function ch34xDivisor(baud, limited = false) {
+    const clkDiv = (ps, fact) => 1 << (12 - 3 * ps - fact);
+    const speed = Math.min(Math.max(baud, Math.ceil(CH_CLOCK / (clkDiv(0, 0) * 256))), CH_CLOCK / (clkDiv(3, 0) * 2));
+    const ps = [3, 2, 1, 0].find(p => speed > Math.floor(CH_CLOCK / (clkDiv(p, 1) * 512)));
+    if (ps === undefined) {
+        throw new Error(`${baud} baud is out of range for a CH34x`);
+    }
+    let fact = 1;
+    let cd = clkDiv(ps, fact);
+    let div = Math.floor(CH_CLOCK / (cd * speed));
+    if (div < 9 || div > 255 || (limited && ps < 3)) {
+        div = Math.floor(div / 2);
+        cd *= 2;
+        fact = 0;
+    }
+    if (div < 2) {
+        throw new Error(`${baud} baud is out of range for a CH34x`);
+    }
+    if (
+        Math.floor((16 * CH_CLOCK) / (cd * div)) - 16 * speed >=
+        16 * speed - Math.floor((16 * CH_CLOCK) / (cd * (div + 1)))
+    ) {
+        div++;
+    }
+    if (fact === 1 && div % 2 === 0) {
+        div /= 2;
+        fact = 0;
+    }
+    return ((0x100 - div) << 8) | (fact << 2) | ps;
+}
+
 function chooseLayout(vid, cfg) {
     const ifs = [];
     let cur = null;
@@ -196,7 +288,7 @@ function chooseLayout(vid, cfg) {
             cur = { num: cfg[i + 2], alt: cfg[i + 3], cls: cfg[i + 5], sub: cfg[i + 6], eps: [] };
             ifs.push(cur);
         } else if (type === 5 && len >= 7 && cur) {
-            cur.eps.push({ addr: cfg[i + 2], attr: cfg[i + 3] & 3 });
+            cur.eps.push({ addr: cfg[i + 2], attr: cfg[i + 3] & 3, maxp: cfg.readUInt16LE(i + 4) });
         }
         i += len;
     }
@@ -210,20 +302,23 @@ function chooseLayout(vid, cfg) {
         const comm = ifs.find(f => f.cls === 0x02 && f.sub === 0x02);
         ctrlIf = comm ? comm.num : 0;
     } else {
-        if (vid === VID_FTDI || vid === VID_WCH) {
-            throw new Error('FTDI and CH34x adapters are not supported yet');
-        }
-        driver = vid === VID_SILABS ? 'cp210x' : 'raw';
+        driver = vid === VID_SILABS ? 'cp210x' : vid === VID_FTDI ? 'ftdi' : vid === VID_WCH ? 'ch34x' : 'raw';
         data = usable.find(f => f.cls === 0xff) || usable[0];
         if (!data) {
             throw new Error('no interface with a bulk IN/OUT pair');
         }
         ctrlIf = data.num;
     }
+    const ports = ifs.filter(f => f.alt === 0).length;
+    if (driver === 'ftdi') {
+        // FTDI requests name the port: 0, or A=1, B=2... on multi-port chips
+        ctrlIf = ports > 1 ? data.num + 1 : 0;
+    }
     const epOut = bulk(data, 0).addr,
         epIn = bulk(data, 0x80).addr;
     // pipe byte = transfer type (2 = bulk) << 4 | endpoint address
-    return { driver, ctrlIf, pipeOut: 0x20 | epOut, pipeIn: 0x20 | epIn };
+    const layout = { driver, ctrlIf, pipeOut: 0x20 | epOut, pipeIn: 0x20 | epIn };
+    return driver === 'ftdi' ? { ...layout, ports, maxpIn: bulk(data, 0x80).maxp } : layout;
 }
 
 // ---- HTTP Digest Auth (FRITZ!Box AURA SOAP on :49000) ----
@@ -347,6 +442,62 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
     });
 }
 
+// USB devices the box offers, readable without login
+async function listDevices(soap) {
+    const li = await soap('GetListInfo', {});
+    if (li && li._fault) {
+        throw new Error('GetListInfo SOAP fault (aurad possibly not ready)');
+    }
+    const list = [];
+    for (let i = 0; i < parseInt(li.NewNumber || '0', 10); i++) {
+        const d = await soap('GetDeviceByIndex', { NewIndex: i });
+        // NewHardwareId looks like "0x10C4;0xEA60;0x0100"
+        const m = (d.NewHardwareId || '').toLowerCase().match(/0x([0-9a-f]+);0x([0-9a-f]+)/);
+        const [vid, pid] = m ? [m[1], m[2]] : (d.NewDeviceId || '').toLowerCase().split(':');
+        list.push({ ...d, vid, pid });
+    }
+    return list;
+}
+
+// "vid:pid:serial" picked in the admin search wins over the manual fields; the serial may contain colons
+function selectedDevice(cfg) {
+    if (!cfg.device) {
+        return cfg;
+    }
+    const [vid, pid, ...serial] = String(cfg.device).split(':');
+    return { ...cfg, vid, pid, serial: serial.join(':') };
+}
+
+async function searchDevices(box) {
+    const list = await listDevices((action, args) => soapCall(box, '', '', action, args, {}));
+    return list.map(d => ({
+        value: `${d.vid}:${d.pid}:${d.NewSerialNumber || ''}`,
+        label: `${[d.NewManufacturer, d.NewName].filter(Boolean).join(' ') || 'USB device'} (${d.vid}:${d.pid})`,
+    }));
+}
+
+// checks AURA (connect) and the web API (auto-recovery); changes nothing on the box
+async function testLogin({ box, user, password }) {
+    if (!box || !user || !password) {
+        return { error: 'Enter IP address, username and password first' };
+    }
+    try {
+        // handle 31337 does not exist: only the login is checked
+        await soapCall(box, user, password, 'ConnectDevice', { NewDeviceHandle: '31337' }, {});
+    } catch (e) {
+        return { error: `USB remote port login failed: ${e.message}` };
+    }
+    const web = new FritzWeb(box, user, password);
+    try {
+        await web.getAura();
+    } catch (e) {
+        return { error: `Web interface login failed (needed for auto-recovery): ${e.message}` };
+    } finally {
+        await web.logout();
+    }
+    return { result: 'Login OK' };
+}
+
 // ---- AURA data-link reader ----
 class LinkReader {
     constructor() {
@@ -405,7 +556,9 @@ class LinkReader {
 class AuraBridge {
     constructor(adapter, cfg) {
         this.adapter = adapter;
+        cfg = selectedDevice(cfg);
         this.cfg = cfg;
+        this.weDisabled = false;
         this.vid = parseInt(cfg.vid, 16);
         this.pid = parseInt(cfg.pid, 16);
         this.nonceState = {};
@@ -419,6 +572,7 @@ class AuraBridge {
         this.outTag = 0;
         this.ctrlN = 0;
         this.inPosted = 0;
+        this.inPos = new Map();
         this.outPending = new Map();
         this.stopped = false;
         this.healthTimer = null;
@@ -463,35 +617,20 @@ class AuraBridge {
         );
     }
 
+    sleep(ms) {
+        return new Promise(r => this.adapter.setTimeout(r, ms));
+    }
+
     async findDevice() {
-        const li = await this.soap('GetListInfo', {});
-        if (li && li._fault) {
-            throw new Error(`GetListInfo SOAP fault (aurad possibly not ready)`);
-        }
-        const n = parseInt(li.NewNumber || '0', 10);
-        const list = [];
-        for (let i = 0; i < n; i++) {
-            list.push(await this.soap('GetDeviceByIndex', { NewIndex: i }));
-        }
-        for (const d of list) {
-            // FRITZ!Box liefert VID/PID in NewHardwareId als "0x10C4;0xEA60;0x0100"
-            const hw = (d.NewHardwareId || '').toLowerCase();
-            const m = hw.match(/0x([0-9a-f]+);0x([0-9a-f]+)/);
-            const id = m ? `${m[1]}:${m[2]}` : (d.NewDeviceId || '').toLowerCase();
-            if (id === `${this.cfg.vid.toLowerCase()}:${this.cfg.pid.toLowerCase()}`) {
-                if (this.cfg.serial && d.NewSerialNumber && d.NewSerialNumber !== this.cfg.serial) {
-                    continue;
-                }
-                return {
-                    handle: d.NewDeviceHandle,
-                    status: d.NewStatus,
-                    clientIp: d.NewClientIP,
-                    name: d.NewDeviceName,
-                    list,
-                };
-            }
-        }
-        return { notFound: true, list };
+        const list = await listDevices((action, args) => this.soap(action, args));
+        const d = list.find(
+            x =>
+                `${x.vid}:${x.pid}` === `${this.cfg.vid}:${this.cfg.pid}`.toLowerCase() &&
+                (!this.cfg.serial || !x.NewSerialNumber || x.NewSerialNumber === this.cfg.serial),
+        );
+        return d
+            ? { handle: d.NewDeviceHandle, status: d.NewStatus, clientIp: d.NewClientIP, name: d.NewDeviceName }
+            : { notFound: true };
     }
 
     // Auto-Recovery: USB-Fernanschluss ueber Web-API kurz aus/an, damit die Box
@@ -509,26 +648,46 @@ class AuraBridge {
         this.adapter.setState('info.restarts', this.restarts, true);
         const web = new FritzWeb(this.cfg.box, this.cfg.user, this.cfg.password);
         try {
-            await web.getAura();
+            const before = await web.getAura();
+            // switched off by the user, not by an interrupted restart of ours: leave it off
+            if (String(before.enabled) === '0' && !this.weDisabled) {
+                this.adapter.setState('info.status', 'USB remote port is switched off in the FRITZ!Box', true);
+                return;
+            }
+            this.weDisabled = true;
             await web.setAura({ enabled: '0' });
-            // bis zu 20s warten bis aurad nicht mehr antwortet
-            for (let i = 0; i < 20; i++) {
-                let alive = true;
+            // wait up to 20s until aurad stops answering
+            for (let i = 0; i < 20 && !this.stopped; i++) {
                 try {
                     await this.soap('GetListInfo', {});
                 } catch {
-                    alive = false;
-                }
-                if (!alive) {
                     break;
                 }
-                await new Promise(r => this.adapter.setTimeout(r, 1000));
+                await this.sleep(1000);
             }
-            await new Promise(r => this.adapter.setTimeout(r, 2000));
-            await web.setAura({ enabled: '1' });
+            await this.sleep(2000);
+            // keep the printer and storage choices, "other devices" is the one we need
+            await web.setAura({
+                enabled: '1',
+                aura4other: '1',
+                aura4printer: String(before.aura4printer ?? '0'),
+                aura4storage: String(before.aura4storage ?? '0'),
+            });
+            this.weDisabled = false;
             this.log('USB remote port enabled again');
         } finally {
             await web.logout();
+        }
+        // wait up to 60s until the device is offered and free again
+        for (let i = 0; i < 30 && !this.stopped; i++) {
+            try {
+                if ((await this.findDevice()).status === '0') {
+                    return;
+                }
+            } catch {
+                // aurad still starting
+            }
+            await this.sleep(2000);
         }
     }
 
@@ -545,7 +704,7 @@ class AuraBridge {
         this.tcpServer = net.createServer(sock => this.onClient(sock));
         await new Promise((res, rej) => {
             this.tcpServer.once('error', rej);
-            this.tcpServer.listen(Number(this.cfg.listenPort) || 9100, '0.0.0.0', res);
+            this.tcpServer.listen(Number(this.cfg.listenPort) || 9100, this.cfg.listenHost || '0.0.0.0', res);
         });
         this.log(`local TCP port ${Number(this.cfg.listenPort) || 9100} listening`);
         // register the used TCP port with the controller (js-controller >= 8), must never block startup
@@ -556,7 +715,7 @@ class AuraBridge {
                 this.adapter.supportsFeature('CONTROLLER_USED_RESOURCES') &&
                 this.adapter.registerUsedResource
             ) {
-                await this.adapter.registerUsedResource('tcpPort', { port, bind: '0.0.0.0' });
+                await this.adapter.registerUsedResource('tcpPort', { port, bind: this.cfg.listenHost || '0.0.0.0' });
             }
         } catch (e) {
             this.log(`registerUsedResource failed: ${e.message}`);
@@ -575,6 +734,8 @@ class AuraBridge {
             }
         }
         this.client = sock;
+        // notice a peer that vanished without closing the connection
+        sock.setKeepAlive(true, 10000);
         this.adapter.setState('info.client', true, true);
         this.log(`TCP-Client connected: ${sock.remoteAddress}:${sock.remotePort}`);
         sock.on('data', d => {
@@ -618,10 +779,6 @@ class AuraBridge {
     }
 
     async session() {
-        if (this.vid === 0x0403 || (this.vid === 0x1a86 && (this.pid === 0x7523 || this.pid === 0x5523))) {
-            this.adapter.setState('info.status', 'FTDI and CH34x adapters are not supported yet', true);
-            throw new Error('FTDI and CH34x adapters are not supported yet');
-        }
         let dev;
         try {
             dev = await this.findDevice();
@@ -712,31 +869,41 @@ class AuraBridge {
         if (ack.status !== 0 || ack.raw.length < 36) {
             throw new Error(`unexpected hello ack (status=${ack.status}, len=${ack.raw.length})`);
         }
-        const maxOut = Math.min(ack.raw.readUInt16LE(32) || 4096, 8192);
-        this.maxCtrl = ack.raw.readUInt16LE(34) || 255;
-        this.log(`AURA session established: handle ${dev.handle}, max_out=${maxOut}`);
+        try {
+            const maxOut = Math.min(ack.raw.readUInt16LE(32) || 4096, 8192);
+            this.maxCtrl = ack.raw.readUInt16LE(34) || 255;
+            this.log(`AURA session established: handle ${dev.handle}, max_out=${maxOut}`);
 
-        this.maxOut = maxOut;
-        this.layout = await this.readLayout();
-        await this.request(setConfig(TAG_SETUP + 1, 1), T_SET_CONFIG);
-        await this.request(epReset(TAG_SETUP + 2, this.layout.pipeOut), T_EP_RESET);
-        await this.request(epReset(TAG_SETUP + 3, this.layout.pipeIn), T_EP_RESET);
-        await this.lineSetup();
-        this.inErrors = [];
-        this.outPending.clear();
-        this.stats.sessions++;
-        this.inPosted = 0;
-        for (let i = 0; i < 4; i++) {
-            this.postIn();
+            this.maxOut = maxOut;
+            this.layout = null;
+            this.layout = await this.readLayout();
+            await this.request(setConfig(TAG_SETUP + 1, 1), T_SET_CONFIG);
+            await this.request(epReset(TAG_SETUP + 2, this.layout.pipeOut), T_EP_RESET);
+            await this.request(epReset(TAG_SETUP + 3, this.layout.pipeIn), T_EP_RESET);
+            await this.lineSetup();
+            this.inErrors = [];
+            this.outPending.clear();
+            this.inPos.clear();
+            this.stats.sessions++;
+            this.inPosted = 0;
+            for (let i = 0; i < IN_DEPTH; i++) {
+                this.postIn();
+            }
+            this.ready = true;
+            this.adapter.setState('info.connection', true, true);
+            this.adapter.setState(
+                'info.status',
+                `connected: ${dev.name || 'USB device'} (${this.cfg.vid}:${this.cfg.pid})`,
+                true,
+            );
+            this.log(`Bridge ready on port ${Number(this.cfg.listenPort) || 9100}`);
+        } catch (e) {
+            // a refused request leaves the link usable; after a timeout DisconnectDevice could hang aurad
+            if (this.sock === sock && !/timeout|closed/i.test(e.message)) {
+                await this.release().catch(err => this.log(`release failed: ${err.message}`));
+            }
+            throw e;
         }
-        this.ready = true;
-        this.adapter.setState('info.connection', true, true);
-        this.adapter.setState(
-            'info.status',
-            `connected: ${dev.name || 'USB device'} (${this.cfg.vid}:${this.cfg.pid})`,
-            true,
-        );
-        this.log(`Bridge ready on port ${Number(this.cfg.listenPort) || 9100}`);
 
         // health monitor
         this.healthTimer = this.adapter.setInterval(() => this.healthCheck(), 10000);
@@ -785,7 +952,16 @@ class AuraBridge {
         }
         const total = head.readUInt16LE(2);
         const cfg = await this.ctrl(0x80, 6, 0x0200, 0, Math.min(total, this.maxCtrl || 255));
-        return chooseLayout(parseInt(this.cfg.vid, 16), cfg);
+        const layout = chooseLayout(parseInt(this.cfg.vid, 16), cfg);
+        if (layout.driver === 'ftdi') {
+            // bcdDevice tells the chip family, which encodes line speeds its own way
+            const dev = await this.ctrl(0x80, 6, 0x0100, 0, 18);
+            if (dev.length < 14) {
+                throw new Error('short device descriptor');
+            }
+            layout.bcd = dev.readUInt16LE(12);
+        }
+        return layout;
     }
 
     async ctrl(bm, req, value, index, length = 0, data = Buffer.alloc(0)) {
@@ -829,6 +1005,40 @@ class AuraBridge {
             next.writeUInt32LE(128, 12);
             await this.ctrl(0x41, CP_SET_FLOW, 0, ctrlIf, 0, next);
             await this.ctrl(0x41, CP_SET_MHS, 0x0303, ctrlIf);
+        } else if (driver === 'ftdi') {
+            const [value, index] = ftdiBaud(baud, this.layout.bcd, this.layout.ports, ctrlIf);
+            await this.ctrl(0x40, FT_RESET, 0, ctrlIf);
+            await this.ctrl(0x40, FT_SET_LATENCY_TIMER, 16, ctrlIf);
+            await this.ctrl(0x40, FT_SET_DATA, 0x0008, ctrlIf); // 8N1
+            await this.ctrl(0x40, FT_SET_BAUD_RATE, value, index);
+            await this.ctrl(0x40, FT_SET_FLOW_CTRL, 0, ctrlIf);
+            await this.ctrl(0x40, FT_SET_MODEM_CTRL, 0x0303, ctrlIf);
+        } else if (driver === 'ch34x') {
+            const version = await this.ctrl(0xc0, CH_READ_VERSION, 0, 0, 2);
+            if (!version.length) {
+                throw new Error('CH34x version read returned no data');
+            }
+            await this.ctrl(0x40, CH_SERIAL_INIT, 0, 0);
+            let limited = false;
+            try {
+                await this.ctrl(0xc0, CH_READ_REG, 0x05, 0, 2);
+            } catch (e) {
+                // like Linux: chips that stall this read have a limited prescaler
+                if (!/control failed/.test(e.message)) {
+                    throw e;
+                }
+                limited = true;
+            }
+            let div = ch34xDivisor(baud, limited);
+            if (version[0] > 0x27) {
+                div |= 0x80; // send data at once rather than waiting for a full packet
+            }
+            await this.ctrl(0x40, CH_WRITE_REG, 0x1312, div);
+            if (version[0] >= 0x30) {
+                await this.ctrl(0x40, CH_WRITE_REG, 0x2518, 0xc3); // 8N1
+            }
+            // DTR and RTS on, the chip's bits are active low
+            await this.ctrl(0x40, CH_MODEM_CTRL, ~0x60 & 0xffff, 0);
         }
     }
 
@@ -841,7 +1051,17 @@ class AuraBridge {
     onMsg(m) {
         if (m.type === (T_BULK_IN | REPLY)) {
             if (m.status === ST_OK || m.status === ST_MORE) {
-                const data = m.data;
+                let data = m.data;
+                if (this.layout.driver === 'ftdi') {
+                    // one transfer can arrive in pieces: remember where the next one starts
+                    const pos = this.inPos.get(m.tag) || 0;
+                    if (m.status === ST_MORE) {
+                        this.inPos.set(m.tag, pos + data.length);
+                    } else {
+                        this.inPos.delete(m.tag);
+                    }
+                    data = ftdiPayload(data, pos, this.layout.maxpIn);
+                }
                 if (data.length) {
                     this.stats.rx += data.length;
                     this.flushStats('info.rxBytes', 'rx');
@@ -881,6 +1101,11 @@ class AuraBridge {
         if (!this.sock || this.stopped) {
             return;
         }
+        if ([...this.outPending.values()].some(t => Date.now() - t > OUT_TIMEOUT)) {
+            this.log('bulk OUT not completing');
+            this.teardown();
+            return;
+        }
         try {
             this.ctrlN = (this.ctrlN + 1) & 0x0fff;
             const tag = TAG_HEALTH + this.ctrlN;
@@ -914,13 +1139,24 @@ class AuraBridge {
 
     // only on a healthy link: DisconnectDevice after a dropped link hangs the box daemon
     async release() {
-        const { pipeIn, pipeOut, driver, ctrlIf } = this.layout;
         this.ready = false;
-        await this.request(epAbort(TAG_SETUP + 8, pipeIn), T_EP_ABORT);
-        await this.request(epAbort(TAG_SETUP + 9, pipeOut), T_EP_ABORT);
-        if (driver === 'cp210x') {
-            await this.ctrl(0x41, CP_SET_MHS, 0x0300, ctrlIf);
-            await this.ctrl(0x41, CP_IFC_ENABLE, 0, ctrlIf);
+        if (this.layout) {
+            const { pipeIn, pipeOut, driver, ctrlIf } = this.layout;
+            try {
+                await this.request(epAbort(TAG_SETUP + 8, pipeIn), T_EP_ABORT);
+                await this.request(epAbort(TAG_SETUP + 9, pipeOut), T_EP_ABORT);
+                if (driver === 'cp210x') {
+                    await this.ctrl(0x41, CP_SET_MHS, 0x0300, ctrlIf);
+                    await this.ctrl(0x41, CP_IFC_ENABLE, 0, ctrlIf);
+                } else if (driver === 'ftdi') {
+                    await this.ctrl(0x40, FT_SET_FLOW_CTRL, 0, ctrlIf);
+                    await this.ctrl(0x40, FT_SET_MODEM_CTRL, 0x0300, ctrlIf);
+                } else if (driver === 'ch34x') {
+                    await this.ctrl(0x40, CH_MODEM_CTRL, 0xffff, 0);
+                }
+            } catch (e) {
+                this.log(`endpoint cleanup incomplete: ${e.message}`);
+            }
         }
         if (this.sock) {
             await this.soap('DisconnectDevice', { NewDeviceHandle: this.handle });
@@ -931,15 +1167,26 @@ class AuraBridge {
         this.stopped = true;
         if (this.ready) {
             // js-controller kills slow unloads, so give up after 3 s
+            // plain timer: the adapter refuses new timers while it is shutting down
+            let guard;
             await Promise.race([
                 this.release().catch(e => this.log(`release failed: ${e.message}`)),
-                new Promise(r => this.adapter.setTimeout(r, 3000)),
+                new Promise(r => (guard = setTimeout(r, 3000))),
             ]);
+            clearTimeout(guard);
         }
         if (this.reconnectTimer) {
             this.adapter.clearTimeout(this.reconnectTimer);
         }
         this.teardown();
+        // never leave the USB remote port off because we were stopped in the middle of a restart
+        if (this.weDisabled) {
+            const web = new FritzWeb(this.cfg.box, this.cfg.user, this.cfg.password);
+            await web
+                .setAura({ enabled: '1' })
+                .catch(e => this.log(`re-enabling the USB remote port failed: ${e.message}`));
+            await web.logout();
+        }
         if (this.tcpServer) {
             try {
                 this.tcpServer.close();
@@ -966,8 +1213,35 @@ function startAdapter(options = {}) {
         Object.assign({}, options, {
             name: 'fritzbox-usb',
             ready: () => {
+                const cfg = selectedDevice(adapter.config);
+                if (!cfg.box || !cfg.user || !cfg.password || !cfg.vid || !cfg.pid) {
+                    // stay alive so the device search and login test in the settings work
+                    adapter.log.warn('Please enter FRITZ!Box address, login and USB device in the settings');
+                    adapter.setState('info.status', 'not configured', true);
+                    return;
+                }
                 bridge = new AuraBridge(adapter, adapter.config);
                 bridge.start().catch(e => adapter.log.error(`start error: ${e.message}`));
+            },
+            message: async obj => {
+                if (!obj?.callback) {
+                    return;
+                }
+                const data = obj.message || {};
+                let reply;
+                try {
+                    if (obj.command === 'listDevices') {
+                        reply = data.box ? await searchDevices(data.box) : [];
+                    } else if (obj.command === 'testLogin') {
+                        reply = await testLogin(data);
+                    } else {
+                        reply = { error: 'unknown command' };
+                    }
+                } catch (e) {
+                    adapter.log.warn(`${obj.command} failed: ${e.message}`);
+                    reply = obj.command === 'listDevices' ? [] : { error: e.message };
+                }
+                adapter.sendTo(obj.from, obj.command, reply, obj.callback);
             },
             unload: callback => {
                 Promise.resolve(bridge && bridge.stop()).finally(callback);
@@ -978,7 +1252,15 @@ function startAdapter(options = {}) {
 
 if (require.main !== module) {
     module.exports = startAdapter;
-    module.exports.internals = { chooseLayout, AuraBridge };
+    module.exports.internals = {
+        chooseLayout,
+        AuraBridge,
+        FritzWeb,
+        selectedDevice,
+        ftdiBaud,
+        ftdiPayload,
+        ch34xDivisor,
+    };
 } else {
     startAdapter();
 }
