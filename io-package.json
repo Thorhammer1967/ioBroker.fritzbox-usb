@@ -39,7 +39,7 @@
     "materialize": false,
     "icon": "fritzbox-usb.svg",
     "enabled": false,
-    "readme": "https://github.com/Thorhammer1967/iobroker.fritzbox-usb/blob/main/README.md",
+    "readme": "https://github.com/Thorhammer1967/ioBroker.fritzbox-usb/blob/main/README.md",
     "loglevel": "info",
     "messagebox": false,
     "restartAdapters": [],
@@ -117,7 +117,7 @@
         "zh-cn": "仓库检查修复：翻译、完整的 MIT 许可证、GitHub 工作流、package.json 符合架构、jsonConfig 面板结构、node: 导入、适配器定时器"
       }
     },
-    "extIcon": "https://raw.githubusercontent.com/Thorhammer1967/iobroker.fritzbox-usb/master/admin/fritzbox-usb.svg",
+    "extIcon": "https://raw.githubusercontent.com/Thorhammer1967/ioBroker.fritzbox-usb/master/admin/fritzbox-usb.svg",
     "titleLang": {
       "en": "FRITZ!Box USB remote port bridge",
       "de": "FRITZ!Box USB-Fernanschluss Bridge",
