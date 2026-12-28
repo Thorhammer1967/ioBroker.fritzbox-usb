@@ -1,0 +1,12 @@
+{
+  "FRITZ!Box IP address": "IP-адреса FRITZ!Box",
+  "Username": "Ім'я користувача",
+  "Password": "Пароль",
+  "USB vendor ID (hex, e.g. 10c4)": "Ідентифікатор виробника USB (hex, напр. 10c4)",
+  "USB product ID (hex, e.g. ea60)": "Ідентифікатор продукту USB (hex, напр. ea60)",
+  "Serial number (optional, empty = any)": "Серійний номер (необов'язково, порожньо = будь-який)",
+  "Local TCP port (e.g. for Zigbee2MQTT, default 9100)": "Локальний TCP-порт (напр. для Zigbee2MQTT, типово 9100)",
+  "Baud rate": "Швидкість передачі (бод)",
+  "Take over device after (s, 0 = never)": "Перехопити пристрій через (с, 0 = ніколи)",
+  "Min. interval between auto-restarts (s)": "Мін. інтервал між автоперезапусками (с)"
+}

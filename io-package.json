@@ -5,15 +5,15 @@
     "desc": {
       "en": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
       "de": "Stellt ein USB-Gerät am FRITZ!Box USB-Fernanschluss (AURA) als lokalen TCP-Port bereit. Basierend auf novag/ha-fritzbox-usb-bridge (MIT).",
-      "ru": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "pt": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "nl": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "fr": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "it": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "es": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "pl": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "uk": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
-      "zh-cn": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT)."
+      "ru": "Предоставляет USB-устройство на удалённом USB-порту FRITZ!Box (AURA) как локальный TCP-порт. Основано на novag/ha-fritzbox-usb-bridge (MIT).",
+      "pt": "Disponibiliza um dispositivo USB ligado à porta USB remota da FRITZ!Box (AURA) como porta TCP local. Baseado em novag/ha-fritzbox-usb-bridge (MIT).",
+      "nl": "Stelt een USB-apparaat op de externe USB-poort van de FRITZ!Box (AURA) beschikbaar als lokale TCP-poort. Gebaseerd op novag/ha-fritzbox-usb-bridge (MIT).",
+      "fr": "Expose un périphérique USB branché au port USB distant de la FRITZ!Box (AURA) comme port TCP local. Basé sur novag/ha-fritzbox-usb-bridge (MIT).",
+      "it": "Rende un dispositivo USB collegato alla porta USB remota della FRITZ!Box (AURA) disponibile come porta TCP locale. Basato su novag/ha-fritzbox-usb-bridge (MIT).",
+      "es": "Expone un dispositivo USB conectado al puerto USB remoto de la FRITZ!Box (AURA) como puerto TCP local. Basado en novag/ha-fritzbox-usb-bridge (MIT).",
+      "pl": "Udostępnia urządzenie USB podłączone do zdalnego portu USB FRITZ!Box (AURA) jako lokalny port TCP. Oparte na novag/ha-fritzbox-usb-bridge (MIT).",
+      "uk": "Надає USB-пристрій на віддаленому USB-порту FRITZ!Box (AURA) як локальний TCP-порт. Засновано на novag/ha-fritzbox-usb-bridge (MIT).",
+      "zh-cn": "将连接到 FRITZ!Box USB 远程端口（AURA）的 USB 设备作为本地 TCP 端口提供。基于 novag/ha-fritzbox-usb-bridge（MIT）。"
     },
     "authors": [
       "Thorhammer1967 <junk-alles@t-online.de>"
@@ -54,82 +54,82 @@
       "0.2.0": {
         "en": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
         "de": "Auto-Recovery per FRITZ!Box Web-API (AURA), verschlüsseltes Passwort, ConnectDevice-Retry, SOAP-Fehlerbehandlung, TCP 9100 (9000 ist ioBroker-intern), Neustart-Zähler",
-        "ru": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "pt": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "nl": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "fr": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "it": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "es": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "pl": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "uk": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter",
-        "zh-cn": "Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter"
+        "ru": "Автовосстановление через веб-API FRITZ!Box (AURA), зашифрованный пароль, повторы ConnectDevice, обработка ошибок SOAP, TCP-порт 9100 (9000 занят ioBroker), счётчик перезапусков",
+        "pt": "Recuperação automática pela API web da FRITZ!Box (AURA), palavra-passe cifrada, novas tentativas de ConnectDevice, tratamento de erros SOAP, porta TCP 9100 (a 9000 é do ioBroker), contador de reinícios",
+        "nl": "Automatisch herstel via de web-API van FRITZ!Box (AURA), versleuteld wachtwoord, herhaalpogingen voor ConnectDevice, SOAP-foutafhandeling, TCP-poort 9100 (9000 is van ioBroker), herstartteller",
+        "fr": "Rétablissement automatique via l'API web FRITZ!Box (AURA), mot de passe chiffré, nouvelles tentatives ConnectDevice, gestion des erreurs SOAP, port TCP 9100 (9000 est réservé à ioBroker), compteur de redémarrages",
+        "it": "Ripristino automatico tramite API web FRITZ!Box (AURA), password cifrata, nuovi tentativi ConnectDevice, gestione errori SOAP, porta TCP 9100 (la 9000 è di ioBroker), contatore dei riavvii",
+        "es": "Recuperación automática mediante la API web de FRITZ!Box (AURA), contraseña cifrada, reintentos de ConnectDevice, gestión de errores SOAP, puerto TCP 9100 (el 9000 es de ioBroker), contador de reinicios",
+        "pl": "Automatyczne przywracanie przez webowe API FRITZ!Box (AURA), szyfrowane hasło, ponawianie ConnectDevice, obsługa błędów SOAP, port TCP 9100 (9000 zajmuje ioBroker), licznik restartów",
+        "uk": "Автовідновлення через веб-API FRITZ!Box (AURA), зашифрований пароль, повтори ConnectDevice, обробка помилок SOAP, TCP-порт 9100 (9000 зайнятий ioBroker), лічильник перезапусків",
+        "zh-cn": "通过 FRITZ!Box Web API（AURA）自动恢复、密码加密存储、ConnectDevice 重试、SOAP 错误处理、TCP 端口 9100（9000 被 ioBroker 占用）、重启计数器"
       },
       "0.2.1": {
         "en": "npm publish retry (staged-version conflict resolved)",
         "de": "npm Publish erneut (Staging-Konflikt gelöst)",
-        "ru": "npm publish retry (staged-version conflict resolved)",
-        "pt": "npm publish retry (staged-version conflict resolved)",
-        "nl": "npm publish retry (staged-version conflict resolved)",
-        "fr": "npm publish retry (staged-version conflict resolved)",
-        "it": "npm publish retry (staged-version conflict resolved)",
-        "es": "npm publish retry (staged-version conflict resolved)",
-        "pl": "npm publish retry (staged-version conflict resolved)",
-        "uk": "npm publish retry (staged-version conflict resolved)",
-        "zh-cn": "npm publish retry (staged-version conflict resolved)"
+        "ru": "Повторная публикация в npm (устранён конфликт промежуточной версии)",
+        "pt": "Nova tentativa de publicação no npm (conflito de versão em preparação resolvido)",
+        "nl": "Nieuwe npm-publicatie (conflict met klaargezette versie opgelost)",
+        "fr": "Nouvelle publication npm (conflit de version en attente résolu)",
+        "it": "Nuova pubblicazione npm (risolto conflitto di versione in staging)",
+        "es": "Reintento de publicación en npm (resuelto conflicto de versión preparada)",
+        "pl": "Ponowna publikacja w npm (rozwiązano konflikt wersji oczekującej)",
+        "uk": "Повторна публікація в npm (усунуто конфлікт проміжної версії)",
+        "zh-cn": "重新发布到 npm（已解决暂存版本冲突）"
       },
       "0.2.2": {
         "en": "npm publish retry (staged-version conflict resolved)",
         "de": "npm Publish erneut (Staging-Konflikt gelöst)",
-        "ru": "npm publish retry (staged-version conflict resolved)",
-        "pt": "npm publish retry (staged-version conflict resolved)",
-        "nl": "npm publish retry (staged-version conflict resolved)",
-        "fr": "npm publish retry (staged-version conflict resolved)",
-        "it": "npm publish retry (staged-version conflict resolved)",
-        "es": "npm publish retry (staged-version conflict resolved)",
-        "pl": "npm publish retry (staged-version conflict resolved)",
-        "uk": "npm publish retry (staged-version conflict resolved)",
-        "zh-cn": "npm publish retry (staged-version conflict resolved)"
+        "ru": "Повторная публикация в npm (устранён конфликт промежуточной версии)",
+        "pt": "Nova tentativa de publicação no npm (conflito de versão em preparação resolvido)",
+        "nl": "Nieuwe npm-publicatie (conflict met klaargezette versie opgelost)",
+        "fr": "Nouvelle publication npm (conflit de version en attente résolu)",
+        "it": "Nuova pubblicazione npm (risolto conflitto di versione in staging)",
+        "es": "Reintento de publicación en npm (resuelto conflicto de versión preparada)",
+        "pl": "Ponowna publikacja w npm (rozwiązano konflikt wersji oczekującej)",
+        "uk": "Повторна публікація в npm (усунуто конфлікт проміжної версії)",
+        "zh-cn": "重新发布到 npm（已解决暂存版本冲突）"
       },
       "0.3.0": {
         "en": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
         "de": "ioBroker-Review konform: englische Logs/Statustexte, i18n Admin-Labels, connectionType=local, node>=22, registerUsedResource für TCP-Port, englisches README",
-        "ru": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "pt": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "nl": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "fr": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "it": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "es": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "pl": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "uk": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "zh-cn": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README"
+        "ru": "Соответствие требованиям проверки ioBroker: английские тексты журнала и статуса, перевод настроек, connectionType=local, node>=22, регистрация TCP-порта, README на английском",
+        "pt": "Conformidade com a revisão do ioBroker: registos e estados em inglês, etiquetas de administração traduzidas, connectionType=local, node>=22, registo da porta TCP, README em inglês",
+        "nl": "Aangepast aan de ioBroker-review: Engelse log- en statusteksten, vertaalde beheerlabels, connectionType=local, node>=22, registratie van de TCP-poort, Engelse README",
+        "fr": "Conformité à la revue ioBroker : journaux et états en anglais, libellés d'administration traduits, connectionType=local, node>=22, déclaration du port TCP, README en anglais",
+        "it": "Conformità alla revisione ioBroker: log e stati in inglese, etichette di amministrazione tradotte, connectionType=local, node>=22, registrazione della porta TCP, README in inglese",
+        "es": "Cumplimiento de la revisión de ioBroker: registros y estados en inglés, etiquetas de administración traducidas, connectionType=local, node>=22, registro del puerto TCP, README en inglés",
+        "pl": "Zgodność z przeglądem ioBroker: angielskie logi i statusy, przetłumaczone etykiety ustawień, connectionType=local, node>=22, rejestracja portu TCP, README po angielsku",
+        "uk": "Відповідність вимогам перевірки ioBroker: англійські тексти журналу та статусу, переклад налаштувань, connectionType=local, node>=22, реєстрація TCP-порту, README англійською",
+        "zh-cn": "符合 ioBroker 审核要求：日志和状态文本改为英文、管理界面标签翻译、connectionType=local、node>=22、登记 TCP 端口、英文 README"
       },
       "0.4.0": {
         "en": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
         "de": "Repochecker-Fixes: i18n Übersetzungen (11 Sprachen), voller MIT-Text, GitHub Workflow, package.json Schema-konform, jsonConfig Panel-Struktur, node:-Requires, this.setTimeout/this.setInterval",
-        "ru": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "pt": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "nl": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "fr": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "it": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "es": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "pl": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "uk": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval",
-        "zh-cn": "Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, node: requires, this.setTimeout/this.setInterval"
+        "ru": "Исправления по проверке репозитория: переводы, полный текст лицензии MIT, рабочий процесс GitHub, соответствие package.json схеме, структура jsonConfig, импорт node:, таймеры адаптера",
+        "pt": "Correções do verificador de repositório: traduções, licença MIT completa, fluxo de trabalho do GitHub, package.json conforme ao esquema, estrutura jsonConfig, imports node:, temporizadores do adaptador",
+        "nl": "Fixes uit de repositorycontrole: vertalingen, volledige MIT-licentie, GitHub-workflow, package.json volgens schema, jsonConfig-structuur, node:-imports, adaptertimers",
+        "fr": "Corrections du vérificateur de dépôt : traductions, licence MIT complète, workflow GitHub, package.json conforme au schéma, structure jsonConfig, imports node:, minuteries de l'adaptateur",
+        "it": "Correzioni del controllo repository: traduzioni, licenza MIT completa, workflow GitHub, package.json conforme allo schema, struttura jsonConfig, import node:, timer dell'adattatore",
+        "es": "Correcciones del verificador de repositorios: traducciones, licencia MIT completa, flujo de trabajo de GitHub, package.json conforme al esquema, estructura jsonConfig, importaciones node:, temporizadores del adaptador",
+        "pl": "Poprawki z kontroli repozytorium: tłumaczenia, pełna licencja MIT, workflow GitHub, package.json zgodny ze schematem, struktura jsonConfig, importy node:, timery adaptera",
+        "uk": "Виправлення за перевіркою репозиторію: переклади, повний текст ліцензії MIT, робочий процес GitHub, відповідність package.json схемі, структура jsonConfig, імпорт node:, таймери адаптера",
+        "zh-cn": "仓库检查修复：翻译、完整的 MIT 许可证、GitHub 工作流、package.json 符合架构、jsonConfig 面板结构、node: 导入、适配器定时器"
       }
     },
     "extIcon": "https://raw.githubusercontent.com/Thorhammer1967/iobroker.fritzbox-usb/master/admin/fritzbox-usb.svg",
     "titleLang": {
       "en": "FRITZ!Box USB remote port bridge",
       "de": "FRITZ!Box USB-Fernanschluss Bridge",
-      "ru": "FRITZ!Box USB remote port bridge",
-      "pt": "FRITZ!Box USB remote port bridge",
-      "nl": "FRITZ!Box USB remote port bridge",
-      "fr": "FRITZ!Box USB remote port bridge",
-      "it": "FRITZ!Box USB remote port bridge",
-      "es": "FRITZ!Box USB remote port bridge",
-      "pl": "FRITZ!Box USB remote port bridge",
-      "uk": "FRITZ!Box USB remote port bridge",
-      "zh-cn": "FRITZ!Box USB remote port bridge"
+      "ru": "Мост удалённого USB-порта FRITZ!Box",
+      "pt": "Ponte para a porta USB remota da FRITZ!Box",
+      "nl": "Brug voor de externe USB-poort van FRITZ!Box",
+      "fr": "Passerelle pour le port USB distant de la FRITZ!Box",
+      "it": "Bridge per la porta USB remota della FRITZ!Box",
+      "es": "Puente para el puerto USB remoto de FRITZ!Box",
+      "pl": "Mostek zdalnego portu USB FRITZ!Box",
+      "uk": "Міст віддаленого USB-порту FRITZ!Box",
+      "zh-cn": "FRITZ!Box USB 远程端口桥接"
     },
     "declareUsedResources": true,
     "dependencies": [
@@ -143,7 +143,18 @@
       }
     ]
   },
-  "native": {},
+  "native": {
+    "box": "",
+    "user": "",
+    "password": "",
+    "vid": "",
+    "pid": "",
+    "serial": "",
+    "listenPort": 9100,
+    "baud": 115200,
+    "stealAfter": 0,
+    "restartMinInterval": 60
+  },
   "instanceObjects": [
     {
       "_id": "info",
@@ -236,6 +247,9 @@
   ],
   "objects": [],
   "encryptedNative": [
+    "password"
+  ],
+  "protectedNative": [
     "password"
   ]
 }

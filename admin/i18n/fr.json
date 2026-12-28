@@ -1,0 +1,12 @@
+{
+  "FRITZ!Box IP address": "Adresse IP FRITZ!Box",
+  "Username": "Nom d'utilisateur",
+  "Password": "Mot de passe",
+  "USB vendor ID (hex, e.g. 10c4)": "Identifiant fabricant USB (hex, ex. 10c4)",
+  "USB product ID (hex, e.g. ea60)": "Identifiant produit USB (hex, ex. ea60)",
+  "Serial number (optional, empty = any)": "Numéro de série (facultatif, vide = indifférent)",
+  "Local TCP port (e.g. for Zigbee2MQTT, default 9100)": "Port TCP local (ex. pour Zigbee2MQTT, 9100 par défaut)",
+  "Baud rate": "Débit en bauds",
+  "Take over device after (s, 0 = never)": "Reprendre l'appareil après (s, 0 = jamais)",
+  "Min. interval between auto-restarts (s)": "Intervalle min. entre redémarrages automatiques (s)"
+}

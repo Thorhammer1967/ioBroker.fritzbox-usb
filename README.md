@@ -29,11 +29,8 @@ serial:
   port: tcp://192.168.178.66:9100
 ```
 
-## License
-
-MIT — see [LICENSE](LICENSE). Protocol implementation based on novag/ha-fritzbox-usb-bridge.
-
 ## Changelog
+
 
 ### 0.4.0
 - Repository checker fixes: i18n translations (11 languages), full MIT license, GitHub test-and-release workflow, package.json schema compliance, jsonConfig panel structure, `node:` requires, `this.setTimeout`/`this.setInterval`
@@ -49,3 +46,11 @@ MIT — see [LICENSE](LICENSE). Protocol implementation based on novag/ha-fritzb
 
 ### 0.2.0
 - Auto-recovery via FRITZ!Box web API (AURA toggle), encrypted native password, ConnectDevice retry with backoff, SOAP fault handling, TCP 9100 listener (9000 is ioBroker-internal), restart counter
+
+## License
+
+MIT License
+
+Copyright (c) 2026 Thorhammer1967 <junk-alles@t-online.de>
+
+See [LICENSE](LICENSE). Protocol implementation based on novag/ha-fritzbox-usb-bridge.

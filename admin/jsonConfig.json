@@ -1,151 +1,104 @@
 {
   "i18n": true,
   "type": "panel",
-  "items": [
-    {
+  "items": {
+    "box": {
       "type": "text",
-      "attr": "box",
-      "label": {
-        "en": "FRITZ!Box IP address",
-        "de": "FRITZ!Box IP-Adresse",
-        "ru": "IP-адрес FRITZ!Box",
-        "pt": "Endereço IP FRITZ!Box",
-        "nl": "FRITZ!Box IP-adres",
-        "fr": "Adresse IP FRITZ!Box",
-        "it": "Indirizzo IP FRITZ!Box",
-        "es": "Dirección IP FRITZ!Box",
-        "pl": "Adres IP FRITZ!Box",
-        "uk": "IP-адреса FRITZ!Box",
-        "zh-cn": "FRITZ!Box IP 地址"
-      },
+      "label": "FRITZ!Box IP address",
       "xs": 12,
       "sm": 6,
-      "md": 4
+      "md": 4,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "user": {
       "type": "text",
-      "attr": "user",
-      "label": {
-        "en": "Username",
-        "de": "Benutzername",
-        "ru": "Имя пользователя",
-        "pt": "Nome de usuário",
-        "nl": "Gebruikersnaam",
-        "fr": "Nom d'utilisateur",
-        "it": "Nome utente",
-        "es": "Usuario",
-        "pl": "Nazwa użytkownika",
-        "uk": "Ім'я користувача",
-        "zh-cn": "用户名"
-      },
+      "label": "Username",
       "xs": 12,
       "sm": 6,
-      "md": 4
+      "md": 4,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "password": {
       "type": "password",
-      "attr": "password",
-      "label": {
-        "en": "Password",
-        "de": "Passwort",
-        "ru": "Пароль",
-        "pt": "Senha",
-        "nl": "Wachtwoord",
-        "fr": "Mot de passe",
-        "it": "Password",
-        "es": "Contraseña",
-        "pl": "Hasło",
-        "uk": "Пароль",
-        "zh-cn": "密码"
-      },
+      "label": "Password",
       "xs": 12,
       "sm": 6,
-      "md": 4
+      "md": 4,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "vid": {
       "type": "text",
-      "attr": "vid",
-      "label": {
-        "en": "USB Vendor-ID (hex, e.g. 10c4)",
-        "de": "USB Vendor-ID (hex, z.B. 10c4)"
-      },
+      "label": "USB vendor ID (hex, e.g. 10c4)",
       "xs": 12,
       "sm": 6,
-      "md": 4
+      "md": 4,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "pid": {
       "type": "text",
-      "attr": "pid",
-      "label": {
-        "en": "USB Product-ID (hex, e.g. ea60)",
-        "de": "USB Product-ID (hex, z.B. ea60)"
-      },
+      "label": "USB product ID (hex, e.g. ea60)",
       "xs": 12,
       "sm": 6,
-      "md": 4
+      "md": 4,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "serial": {
       "type": "text",
-      "attr": "serial",
-      "label": {
-        "en": "Serial number (optional, empty = any)",
-        "de": "Seriennummer (optional, leer = egal)"
-      },
+      "label": "Serial number (optional, empty = any)",
       "xs": 12,
       "sm": 6,
-      "md": 4
+      "md": 4,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "listenPort": {
       "type": "number",
-      "attr": "listenPort",
-      "label": {
-        "en": "Local TCP port (e.g. for Zigbee2MQTT, default 9100)",
-        "de": "Lokaler TCP-Port (z.B. für Zigbee2MQTT, Standard 9100)"
-      },
+      "label": "Local TCP port (e.g. for Zigbee2MQTT, default 9100)",
       "xs": 12,
       "sm": 6,
       "md": 4,
       "min": 1,
-      "max": 65535
+      "max": 65535,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "baud": {
       "type": "number",
-      "attr": "baud",
-      "label": {
-        "en": "Baud rate",
-        "de": "Baudrate"
-      },
+      "label": "Baud rate",
       "xs": 12,
       "sm": 6,
       "md": 4,
       "min": 1200,
-      "max": 3000000
+      "max": 3000000,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "stealAfter": {
       "type": "number",
-      "attr": "stealAfter",
-      "label": {
-        "en": "Take over device after (s, 0 = never)",
-        "de": "Gerät übernehmen nach (s, 0 = nie)"
-      },
+      "label": "Take over device after (s, 0 = never)",
       "xs": 12,
       "sm": 6,
       "md": 4,
       "min": 0,
-      "max": 3600
+      "max": 3600,
+      "lg": 4,
+      "xl": 4
     },
-    {
+    "restartMinInterval": {
       "type": "number",
-      "attr": "restartMinInterval",
-      "label": {
-        "en": "Min. interval between auto-restarts (s)",
-        "de": "Min. Abstand zwischen Auto-Restarts (s)"
-      },
+      "label": "Min. interval between auto-restarts (s)",
       "xs": 12,
       "sm": 6,
       "md": 4,
       "min": 10,
-      "max": 3600
+      "max": 3600,
+      "lg": 4,
+      "xl": 4
     }
-  ]
+  }
 }

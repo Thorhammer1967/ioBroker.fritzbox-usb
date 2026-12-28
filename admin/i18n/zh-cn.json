@@ -1,0 +1,12 @@
+{
+  "FRITZ!Box IP address": "FRITZ!Box IP 地址",
+  "Username": "用户名",
+  "Password": "密码",
+  "USB vendor ID (hex, e.g. 10c4)": "USB 厂商 ID（十六进制，例如 10c4）",
+  "USB product ID (hex, e.g. ea60)": "USB 产品 ID（十六进制，例如 ea60）",
+  "Serial number (optional, empty = any)": "序列号（可选，留空表示任意）",
+  "Local TCP port (e.g. for Zigbee2MQTT, default 9100)": "本地 TCP 端口（例如用于 Zigbee2MQTT，默认 9100）",
+  "Baud rate": "波特率",
+  "Take over device after (s, 0 = never)": "接管设备前等待时间（秒，0 = 从不）",
+  "Min. interval between auto-restarts (s)": "自动重启最小间隔（秒）"
+}
