@@ -40,8 +40,7 @@ serial:
 ```
 
 ## Changelog
-
-### **WORK IN PROGRESS**
+### 0.4.1 (2026-12-30)
 - Fixed CP210x sticks not working, wrong endpoint detection, crash and failing reconnect after a dropped connection
 - Added FTDI and CH340/CH341 support (tested in the simulation only)
 - Security: the password hash is no longer written to the log (versions up to 0.4.0 did)
