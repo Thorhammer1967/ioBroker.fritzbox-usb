@@ -80,7 +80,12 @@ describe('restartAura', () => {
         for (const [name, fn] of Object.entries(methods)) {
             Object.defineProperty(FritzWeb.prototype, name, { value: fn, configurable: true, writable: true });
         }
-        const adapter = { log: { info() {}, debug() {} }, setState() {}, setTimeout: fn => fn() };
+        const adapter = {
+            log: { info() {}, debug() {} },
+            setState() {},
+            setTimeout: fn => fn(),
+            delay: async () => {},
+        };
         const bridge = new AuraBridge(adapter, { vid: '10c4', pid: 'ea60' });
         bridge.soap = async () => {
             throw new Error('down');

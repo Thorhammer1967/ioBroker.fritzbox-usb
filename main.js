@@ -536,18 +536,18 @@ class LinkReader {
         return new Promise((resolve, reject) => {
             const w = { type, tag, resolve, reject };
             this.waiters.push(w);
-            w.timer = setTimeout(() => {
+            // not an adapter timer: release() still needs a timeout while the adapter unloads
+            AbortSignal.timeout(timeoutMs).addEventListener('abort', () => {
                 const i = this.waiters.indexOf(w);
                 if (i >= 0) {
                     this.waiters.splice(i, 1);
                     reject(new Error(`AURA timeout type=0x${type.toString(16)} tag=0x${tag.toString(16)}`));
                 }
-            }, timeoutMs);
+            });
         });
     }
     rejectAll(err) {
         for (const w of this.waiters.splice(0)) {
-            clearTimeout(w.timer);
             w.reject(err);
         }
     }
@@ -617,10 +617,6 @@ class AuraBridge {
         );
     }
 
-    sleep(ms) {
-        return new Promise(r => this.adapter.setTimeout(r, ms));
-    }
-
     async findDevice() {
         const list = await listDevices((action, args) => this.soap(action, args));
         const d = list.find(
@@ -663,9 +659,9 @@ class AuraBridge {
                 } catch {
                     break;
                 }
-                await this.sleep(1000);
+                await this.adapter.delay(1000);
             }
-            await this.sleep(2000);
+            await this.adapter.delay(2000);
             // keep the printer and storage choices, "other devices" is the one we need
             await web.setAura({
                 enabled: '1',
@@ -687,7 +683,7 @@ class AuraBridge {
             } catch {
                 // aurad still starting
             }
-            await this.sleep(2000);
+            await this.adapter.delay(2000);
         }
     }
 
@@ -1167,13 +1163,11 @@ class AuraBridge {
         this.stopped = true;
         if (this.ready) {
             // js-controller kills slow unloads, so give up after 3 s
-            // plain timer: the adapter refuses new timers while it is shutting down
-            let guard;
+            // not an adapter timer: the adapter refuses new timers while it is shutting down
             await Promise.race([
                 this.release().catch(e => this.log(`release failed: ${e.message}`)),
-                new Promise(r => (guard = setTimeout(r, 3000))),
+                new Promise(r => AbortSignal.timeout(3000).addEventListener('abort', r)),
             ]);
-            clearTimeout(guard);
         }
         if (this.reconnectTimer) {
             this.adapter.clearTimeout(this.reconnectTimer);
