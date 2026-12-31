@@ -1,11 +1,13 @@
 /* global describe, it */
 const assert = require('node:assert');
+const http = require('node:http');
+const { EventEmitter } = require('node:events');
 const Module = require('node:module');
 
 // adapter-core exits without a js-controller, the tested functions do not need it
 const load = Module._load;
 Module._load = (request, ...args) => (request === '@iobroker/adapter-core' ? {} : load(request, ...args));
-const { chooseLayout, AuraBridge, FritzWeb, selectedDevice, ftdiBaud, ftdiPayload, ch34xDivisor } =
+const { chooseLayout, AuraBridge, FritzWeb, selectedDevice, testLogin, ftdiBaud, ftdiPayload, ch34xDivisor } =
     require('../main').internals;
 Module._load = load;
 
@@ -118,5 +120,101 @@ describe('FTDI and CH34x line speed', () => {
         const transfer = Buffer.concat([packet('a'.repeat(62)), packet('bc')]);
         const parts = [ftdiPayload(transfer.subarray(0, 65), 0, 64), ftdiPayload(transfer.subarray(65), 65, 64)];
         assert.strictEqual(Buffer.concat(parts).toString(), `${'a'.repeat(62)}bc`);
+    });
+});
+
+// runs fn with http.request answering every request from reply(), no network involved
+async function withHttp(reply, fn) {
+    const original = http.request;
+    let count = 0;
+    http.request = (opts, cb) => {
+        const req = new EventEmitter();
+        req.setTimeout = () => {};
+        req.end = () =>
+            setImmediate(() => {
+                // breaks an endless retry loop, so that the test fails instead of hanging
+                if (++count > 10) {
+                    return req.emit('error', new Error('request loop'));
+                }
+                const { status, wa, body = '' } = reply(count);
+                const res = Object.assign(new EventEmitter(), {
+                    statusCode: status,
+                    headers: { 'www-authenticate': wa },
+                });
+                cb(res);
+                res.emit('data', body);
+                res.emit('end');
+            });
+        return req;
+    };
+    try {
+        await fn();
+    } finally {
+        http.request = original;
+    }
+    return count;
+}
+
+describe('SOAP login', () => {
+    const challenge = 'Digest realm="r", nonce="n"';
+    const login = { box: 'box', user: 'u', password: 'wrong' };
+
+    it('gives up on a wrong password and answers the login test', async () => {
+        const count = await withHttp(
+            () => ({ status: 401, wa: challenge }),
+            async () => assert.match((await testLogin(login)).error, /login rejected/),
+        );
+        assert.strictEqual(count, 2);
+    });
+    it('retries a stale nonce only once', async () => {
+        const count = await withHttp(
+            () => ({ status: 401, wa: `${challenge}, stale=true` }),
+            async () => assert.match((await testLogin(login)).error, /login rejected/),
+        );
+        assert.strictEqual(count, 3);
+    });
+    it('treats a SOAP fault as a refused ConnectDevice', async () => {
+        const bridge = new AuraBridge({ log: { debug() {} } }, {});
+        await withHttp(
+            () => ({ status: 500, body: '<s:Fault></s:Fault>' }),
+            async () => {
+                await assert.rejects(bridge.soap('ConnectDevice', { NewDeviceHandle: '1' }), /SOAP fault/);
+                assert.deepStrictEqual(await bridge.soap('GetListInfo', {}), { _fault: 'GetListInfo' });
+            },
+        );
+    });
+});
+
+describe('byte counters', () => {
+    it('throttles rx and tx separately and writes the last value', () => {
+        const writes = [];
+        const timers = [];
+        const adapter = { setState: (id, val) => writes.push([id, val]), setTimeout: fn => timers.push(fn) };
+        const bridge = new AuraBridge(adapter, {});
+        for (const value of [1, 2, 3]) {
+            bridge.stats.rx = bridge.stats.tx = value;
+            bridge.flushStats('info.rxBytes', 'rx');
+            bridge.flushStats('info.txBytes', 'tx');
+        }
+        timers.forEach(fn => fn());
+        assert.deepStrictEqual(writes, [
+            ['info.rxBytes', 1],
+            ['info.txBytes', 1],
+            ['info.rxBytes', 3],
+            ['info.txBytes', 3],
+        ]);
+    });
+});
+
+describe('config values', () => {
+    it('keeps port and restart interval in range', () => {
+        const get = (listenPort, restartMinInterval) => {
+            const { cfg } = new AuraBridge({}, { listenPort, restartMinInterval });
+            return [cfg.listenPort, cfg.restartMinInterval];
+        };
+        assert.deepStrictEqual(get(9200, 120), [9200, 120]);
+        assert.deepStrictEqual(get(70000, -5), [9100, 10]);
+        assert.deepStrictEqual(get(-1, 1e9), [9100, 3600]);
+        assert.deepStrictEqual(get('', ''), [9100, 60]);
     });
 });

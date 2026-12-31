@@ -9,7 +9,7 @@ Manufacturer: [AVM FRITZ!Box](https://avm.de/produkte/fritzbox/) — USB remote 
 
 1. FRITZ!Box reachable (IP in "FRITZ!Box IP address")
 2. In the FRITZ!Box menu: **Home Network → USB Devices → USB Remote Port** enable it and share the device under **"Other (e.g. scanner)"**
-3. ioBroker user with FRITZ!Box rights (username + password)
+3. FRITZ!Box user with FRITZ!Box rights (username + password)
 
 ## Configuration
 
@@ -40,6 +40,14 @@ serial:
 ```
 
 ## Changelog
+### 0.4.2 (2026-12-31)
+- Fixed an endless request loop with a wrong password, the login test now always answers
+- A refused ConnectDevice is retried instead of being taken as success
+- The adapter gets enough time to release the device and re-enable the USB remote port when it stops
+- Fixed received and sent byte counters suppressing each other
+- Invalid port and restart interval values are corrected
+- Fixed the README link and texts
+
 ### 0.4.1 (2026-12-30)
 - Fixed CP210x sticks not working, wrong endpoint detection, crash and failing reconnect after a dropped connection
 - Added FTDI and CH340/CH341 support (tested in the simulation only)

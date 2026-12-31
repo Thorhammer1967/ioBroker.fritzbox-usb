@@ -54,6 +54,7 @@ function httpReq(opts, body) {
         const req = http.request(opts, res => {
             let data = '';
             res.on('data', c => (data += c));
+            res.on('error', reject);
             res.on('end', () => resolve({ status: res.statusCode, body: data }));
         });
         req.on('error', reject);
@@ -332,7 +333,7 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
             .map(([k, v]) => `<${k}>${String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</${k}>`)
             .join('');
         const env = `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:${action} xmlns:u="${service}">${body}</u:${action}></s:Body></s:Envelope>`;
-        const doReq = authHeader => {
+        const doReq = (authHeader, staleRetried) => {
             if (dbg) {
                 dbg(`doReq action=${action} authHeader=${authHeader ? `${authHeader.slice(0, 60)}…` : 'null'}`);
             }
@@ -351,6 +352,8 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
                 res => {
                     let data = '';
                     res.on('data', c => (data += c));
+                    // a response cut off halfway never ends
+                    res.on('error', reject);
                     res.on('end', () => {
                         if (res.statusCode === 401 && user && user.length > 0) {
                             const wa = res.headers['www-authenticate'] || '';
@@ -359,6 +362,12 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
                             }
                             const m = /Digest\s+realm="([^"]*)"\s*,\s*nonce="([^"]*)"/i.exec(wa);
                             if (m) {
+                                // answer a challenge once, and once more if the box calls our nonce stale
+                                if (authHeader && (staleRetried || !/stale=true/i.test(wa))) {
+                                    return reject(
+                                        new Error(`${action}: HTTP 401 (login rejected, check username and password)`),
+                                    );
+                                }
                                 if (!nonceState.realm || nonceState.realm !== m[1] || nonceState.nonce !== m[2]) {
                                     nonceState.realm = m[1];
                                     nonceState.nonce = m[2];
@@ -378,7 +387,7 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
                                 if (dbg) {
                                     dbg(`digest action=${action} user=${user} nc=${nc}`);
                                 }
-                                doReq(auth);
+                                doReq(auth, Boolean(authHeader));
                                 return;
                             }
                             // 401 OHNE Digest-Challenge (wie bei ConnectDevice mit eingeschraenktem User):
@@ -391,27 +400,6 @@ function soapCall(box, user, pass, action, args, nonceState, dbg) {
                         }
                         if (res.statusCode >= 400 && authHeader && dbg) {
                             dbg(`reply_with_auth action=${action} HTTP ${res.statusCode} data=${data.slice(0, 100)}`);
-                        }
-                        if (res.statusCode === 401 && authHeader) {
-                            // Nonce abgelaufen/ungueltig (stale=true) -> einmal frischen Nonce holen und wiederholen
-                            const wa = res.headers['www-authenticate'] || '';
-                            const m = /Digest\s+realm="([^"]*)"\s*,\s*nonce="([^"]*)"(?:\s*,\s*stale=(\w+))?/i.exec(wa);
-                            if (m && /stale=true/i.test(wa)) {
-                                nonceState.realm = m[1];
-                                nonceState.nonce = m[2];
-                                nonceState.nc = 0;
-                                const esc = s => s.replace(/[\\"]/g, '\\$&');
-                                const ha1 = md5(`${user}:${m[1]}:${pass}`);
-                                const ha2 = md5(`POST:/upnp/control/aura`);
-                                const cnonce = crypto.randomBytes(8).toString('hex');
-                                nonceState.nc++;
-                                const nc = nonceState.nc.toString(16).padStart(8, '0');
-                                const resp = md5(`${ha1}:${m[2]}:${nc}:${cnonce}:auth:${ha2}`);
-                                const auth2 = `Digest username="${esc(user)}", realm="${esc(m[1])}", nonce="${esc(m[2])}", uri="/upnp/control/aura", response="${resp}", algorithm=MD5, qop=auth, nc=${nc}, cnonce="${cnonce}"`;
-                                doReq(auth2);
-                                return;
-                            }
-                            return reject(new Error(`${action}: HTTP 401 (Digest abgelehnt): ${wa.slice(0, 120)}`));
                         }
                         if (res.statusCode === 401 && !user) {
                             return reject(new Error(`${action}: HTTP 401 (anonymous not allowed)`));
@@ -553,10 +541,23 @@ class LinkReader {
     }
 }
 
+// js-controller kills slow unloads (common.stopTimeout), so stop() waits only this long
+// not an adapter timer: the adapter refuses new timers while it is shutting down
+function within(promise, ms) {
+    return Promise.race([promise, new Promise(r => AbortSignal.timeout(ms).addEventListener('abort', r))]);
+}
+
 class AuraBridge {
     constructor(adapter, cfg) {
         this.adapter = adapter;
         cfg = selectedDevice(cfg);
+        // the admin limits do not apply to values written to the object directly
+        const port = Math.trunc(Number(cfg.listenPort));
+        cfg = {
+            ...cfg,
+            listenPort: port >= 1 && port <= 65535 ? port : 9100,
+            restartMinInterval: Math.min(Math.max(Number(cfg.restartMinInterval) || 60, 10), 3600),
+        };
         this.cfg = cfg;
         this.weDisabled = false;
         this.vid = parseInt(cfg.vid, 16);
@@ -578,6 +579,8 @@ class AuraBridge {
         this.healthTimer = null;
         this.reconnectTimer = null;
         this.stats = { rx: 0, tx: 0, sessions: 0 };
+        this.statsTimers = {};
+        this.statsWritten = {};
         this.restarts = 0;
         this._lastRestart = 0;
         this._foreignSince = 0;
@@ -592,12 +595,21 @@ class AuraBridge {
         this.adapter.log.info(msg);
     }
 
-    // Byte-Counter max. 1x/s in die DB schreiben (sonst State-Spam bei jedem Paket)
+    // write each byte counter at most 1x/s; a trailing timer writes the latest value
     flushStats(stateId, key) {
-        const now = Date.now();
-        if (!this._statsFlush || now - this._statsFlush > 1000) {
-            this._statsFlush = now;
+        if (this.statsTimers[key]) {
+            return;
+        }
+        const write = () => {
+            this.statsTimers[key] = null;
+            this.statsWritten[key] = Date.now();
             this.adapter.setState(stateId, this.stats[key], true);
+        };
+        const wait = (this.statsWritten[key] || 0) + 1000 - Date.now();
+        if (wait > 0) {
+            this.statsTimers[key] = this.adapter.setTimeout(write, wait);
+        } else {
+            write();
         }
     }
 
@@ -606,7 +618,7 @@ class AuraBridge {
         // nur ConnectDevice/DisconnectDevice brauchen Digest. Ohne Cred entfaellt der
         // 401-Challenge-Umweg komplett.
         const READ = action === 'GetListInfo' || action === 'GetDeviceByIndex' || action === 'GetVersion';
-        return soapCall(
+        const reply = await soapCall(
             this.cfg.box,
             READ ? '' : this.cfg.user,
             READ ? '' : this.cfg.password,
@@ -615,6 +627,11 @@ class AuraBridge {
             this.nonceState,
             this.dbg,
         );
+        // a fault is a refusal here; testLogin and the list calls handle faults themselves
+        if (reply._fault && (action === 'ConnectDevice' || action === 'DisconnectDevice')) {
+            throw new Error(`${action}: SOAP fault`);
+        }
+        return reply;
     }
 
     async findDevice() {
@@ -632,7 +649,7 @@ class AuraBridge {
     // Auto-Recovery: USB-Fernanschluss ueber Web-API kurz aus/an, damit die Box
     // ein haengendes/belegtes Geraet freigibt. Rate-Limit via restartMinInterval.
     async restartAura(reason) {
-        const minGap = (Number(this.cfg.restartMinInterval) || 60) * 1000;
+        const minGap = this.cfg.restartMinInterval * 1000;
         const wait = this._lastRestart + minGap - Date.now();
         if (wait > 0) {
             this.log(`restart requested (${reason}), rate limit: waiting ${Math.round(wait / 1000)}s`);
@@ -645,6 +662,10 @@ class AuraBridge {
         const web = new FritzWeb(this.cfg.box, this.cfg.user, this.cfg.password);
         try {
             const before = await web.getAura();
+            // stop() is done by now or running: switching the port off would leave it off
+            if (this.stopped) {
+                return;
+            }
             // switched off by the user, not by an interrupted restart of ours: leave it off
             if (String(before.enabled) === '0' && !this.weDisabled) {
                 this.adapter.setState('info.status', 'USB remote port is switched off in the FRITZ!Box', true);
@@ -700,18 +721,20 @@ class AuraBridge {
         this.tcpServer = net.createServer(sock => this.onClient(sock));
         await new Promise((res, rej) => {
             this.tcpServer.once('error', rej);
-            this.tcpServer.listen(Number(this.cfg.listenPort) || 9100, this.cfg.listenHost || '0.0.0.0', res);
+            this.tcpServer.listen(this.cfg.listenPort, this.cfg.listenHost || '0.0.0.0', res);
         });
-        this.log(`local TCP port ${Number(this.cfg.listenPort) || 9100} listening`);
+        this.log(`local TCP port ${this.cfg.listenPort} listening`);
         // register the used TCP port with the controller (js-controller >= 8), must never block startup
         try {
-            const port = Number(this.cfg.listenPort) || 9100;
             if (
                 this.adapter.supportsFeature &&
                 this.adapter.supportsFeature('CONTROLLER_USED_RESOURCES') &&
                 this.adapter.registerUsedResource
             ) {
-                await this.adapter.registerUsedResource('tcpPort', { port, bind: this.cfg.listenHost || '0.0.0.0' });
+                await this.adapter.registerUsedResource('tcpPort', {
+                    port: this.cfg.listenPort,
+                    bind: this.cfg.listenHost || '0.0.0.0',
+                });
             }
         } catch (e) {
             this.log(`registerUsedResource failed: ${e.message}`);
@@ -892,7 +915,7 @@ class AuraBridge {
                 `connected: ${dev.name || 'USB device'} (${this.cfg.vid}:${this.cfg.pid})`,
                 true,
             );
-            this.log(`Bridge ready on port ${Number(this.cfg.listenPort) || 9100}`);
+            this.log(`Bridge ready on port ${this.cfg.listenPort}`);
         } catch (e) {
             // a refused request leaves the link usable; after a timeout DisconnectDevice could hang aurad
             if (this.sock === sock && !/timeout|closed/i.test(e.message)) {
@@ -1162,12 +1185,10 @@ class AuraBridge {
     async stop() {
         this.stopped = true;
         if (this.ready) {
-            // js-controller kills slow unloads, so give up after 3 s
-            // not an adapter timer: the adapter refuses new timers while it is shutting down
-            await Promise.race([
+            await within(
                 this.release().catch(e => this.log(`release failed: ${e.message}`)),
-                new Promise(r => AbortSignal.timeout(3000).addEventListener('abort', r)),
-            ]);
+                3000,
+            );
         }
         if (this.reconnectTimer) {
             this.adapter.clearTimeout(this.reconnectTimer);
@@ -1176,10 +1197,19 @@ class AuraBridge {
         // never leave the USB remote port off because we were stopped in the middle of a restart
         if (this.weDisabled) {
             const web = new FritzWeb(this.cfg.box, this.cfg.user, this.cfg.password);
-            await web
-                .setAura({ enabled: '1' })
-                .catch(e => this.log(`re-enabling the USB remote port failed: ${e.message}`));
-            await web.logout();
+            const enable = async () => {
+                try {
+                    await web.setAura({ enabled: '1' });
+                    this.weDisabled = false;
+                } catch (e) {
+                    this.log(`re-enabling the USB remote port failed: ${e.message}`);
+                }
+                await web.logout();
+            };
+            await within(enable(), 5000);
+            if (this.weDisabled) {
+                this.log('USB remote port may still be switched off, check the FRITZ!Box');
+            }
         }
         if (this.tcpServer) {
             try {
@@ -1247,6 +1277,7 @@ function startAdapter(options = {}) {
 if (require.main !== module) {
     module.exports = startAdapter;
     module.exports.internals = {
+        testLogin,
         chooseLayout,
         AuraBridge,
         FritzWeb,
