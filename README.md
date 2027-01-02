@@ -91,6 +91,6 @@ serial:
 
 MIT License
 
-Copyright (c) 2026 Thorhammer1967 <junk-alles@t-online.de>
+Copyright (c) 2026-2027 Thorhammer1967 <junk-alles@t-online.de>
 
 See [LICENSE](LICENSE). Protocol implementation based on novag/ha-fritzbox-usb-bridge.
