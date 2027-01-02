@@ -40,6 +40,9 @@ serial:
 ```
 
 ## Changelog
+### **WORK IN PROGRESS**
+- Renamed variables flagged by the repository checker as custom wait function
+
 ### 0.4.2 (2026-12-31)
 - Fixed an endless request loop with a wrong password, the login test now always answers
 - A refused ConnectDevice is retried instead of being taken as success

@@ -605,9 +605,9 @@ class AuraBridge {
             this.statsWritten[key] = Date.now();
             this.adapter.setState(stateId, this.stats[key], true);
         };
-        const wait = (this.statsWritten[key] || 0) + 1000 - Date.now();
-        if (wait > 0) {
-            this.statsTimers[key] = this.adapter.setTimeout(write, wait);
+        const delayMs = (this.statsWritten[key] || 0) + 1000 - Date.now();
+        if (delayMs > 0) {
+            this.statsTimers[key] = this.adapter.setTimeout(write, delayMs);
         } else {
             write();
         }
@@ -650,10 +650,10 @@ class AuraBridge {
     // ein haengendes/belegtes Geraet freigibt. Rate-Limit via restartMinInterval.
     async restartAura(reason) {
         const minGap = this.cfg.restartMinInterval * 1000;
-        const wait = this._lastRestart + minGap - Date.now();
-        if (wait > 0) {
-            this.log(`restart requested (${reason}), rate limit: waiting ${Math.round(wait / 1000)}s`);
-            await new Promise(r => this.adapter.setTimeout(r, wait));
+        const delayMs = this._lastRestart + minGap - Date.now();
+        if (delayMs > 0) {
+            this.log(`restart requested (${reason}), rate limit: waiting ${Math.round(delayMs / 1000)}s`);
+            await new Promise(r => this.adapter.setTimeout(r, delayMs));
         }
         this.log(`restart USB remote port via web API: ${reason}`);
         this._lastRestart = Date.now();
