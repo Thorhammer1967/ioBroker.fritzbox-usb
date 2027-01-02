@@ -36,6 +36,10 @@ const VID_SILABS = 0x10c4,
     VID_WCH = 0x1a86,
     VID_ESPRESSIF = 0x303a;
 const MAX_BULK_IN = 4096;
+// retry pauses: busy local TCP port, and a rejected login (the box blocks logins after repeated failures)
+const LISTEN_RETRY = 30000,
+    LOGIN_RETRY = 15 * 60000;
+const LOGIN_ERROR = /login rejected|no digest challenge|Web login failed/;
 // queued bulk IN requests; the box drops serial bytes when the queue runs dry (novag --depth)
 const IN_DEPTH = 64;
 const OUT_TIMEOUT = 10000;
@@ -589,6 +593,7 @@ class AuraBridge {
         this.maxOut = 4096;
         this.inErrors = [];
         this.handle = null;
+        this.connecting = null;
     }
 
     log(msg) {
@@ -638,7 +643,9 @@ class AuraBridge {
         const list = await listDevices((action, args) => this.soap(action, args));
         const d = list.find(
             x =>
-                `${x.vid}:${x.pid}` === `${this.cfg.vid}:${this.cfg.pid}`.toLowerCase() &&
+                // as numbers: "0x10C4", "10c4 " and "403" are valid input
+                parseInt(x.vid, 16) === this.vid &&
+                parseInt(x.pid, 16) === this.pid &&
                 (!this.cfg.serial || !x.NewSerialNumber || x.NewSerialNumber === this.cfg.serial),
         );
         return d
@@ -652,13 +659,13 @@ class AuraBridge {
         const minGap = this.cfg.restartMinInterval * 1000;
         const delayMs = this._lastRestart + minGap - Date.now();
         if (delayMs > 0) {
-            this.log(`restart requested (${reason}), rate limit: waiting ${Math.round(delayMs / 1000)}s`);
+            this.adapter.log.debug(`restart requested (${reason}), rate limit: waiting ${Math.round(delayMs / 1000)}s`);
             await new Promise(r => this.adapter.setTimeout(r, delayMs));
         }
-        this.log(`restart USB remote port via web API: ${reason}`);
+        if (this.stopped) {
+            return;
+        }
         this._lastRestart = Date.now();
-        this.restarts++;
-        this.adapter.setState('info.restarts', this.restarts, true);
         const web = new FritzWeb(this.cfg.box, this.cfg.user, this.cfg.password);
         try {
             const before = await web.getAura();
@@ -671,6 +678,10 @@ class AuraBridge {
                 this.adapter.setState('info.status', 'USB remote port is switched off in the FRITZ!Box', true);
                 return;
             }
+            // count and report only a restart that really happens
+            this.log(`restart USB remote port via web API: ${reason}`);
+            this.restarts++;
+            this.adapter.setState('info.restarts', this.restarts, true);
             this.weDisabled = true;
             await web.setAura({ enabled: '0' });
             // wait up to 20s until aurad stops answering
@@ -710,19 +721,27 @@ class AuraBridge {
 
     async start() {
         this.stopped = false;
-        if (this.cfg.password && this.cfg.password.startsWith('$/')) {
+        // TCP server for local clients (e.g. Zigbee2MQTT) first
+        while (!this.stopped) {
             try {
-                this.cfg.password = this.adapter.decrypt(this.cfg.password);
+                this.tcpServer = net.createServer(sock => this.onClient(sock));
+                await new Promise((res, rej) => {
+                    this.tcpServer.once('error', rej);
+                    this.tcpServer.listen(this.cfg.listenPort, this.cfg.listenHost || '0.0.0.0', res);
+                });
+                break;
             } catch (e) {
-                this.log(`decrypt(password) failed: ${e.message}`);
+                this.adapter.log.warn(`cannot open local TCP port: ${e.message}, retry in ${LISTEN_RETRY / 1000}s`);
+                this.adapter.setState('info.connection', false, true);
+                this.adapter.setState('info.status', `cannot open TCP port ${this.cfg.listenPort}: ${e.message}`, true);
+                await new Promise(r => {
+                    this.reconnectTimer = this.adapter.setTimeout(r, LISTEN_RETRY);
+                });
             }
         }
-        // TCP server for local clients (e.g. Zigbee2MQTT) first
-        this.tcpServer = net.createServer(sock => this.onClient(sock));
-        await new Promise((res, rej) => {
-            this.tcpServer.once('error', rej);
-            this.tcpServer.listen(this.cfg.listenPort, this.cfg.listenHost || '0.0.0.0', res);
-        });
+        if (this.stopped) {
+            return;
+        }
         this.log(`local TCP port ${this.cfg.listenPort} listening`);
         // register the used TCP port with the controller (js-controller >= 8), must never block startup
         try {
@@ -778,20 +797,29 @@ class AuraBridge {
 
     async connectLoop() {
         while (!this.stopped) {
+            let loginFailed = false;
             try {
                 await this.session();
             } catch (e) {
+                loginFailed = LOGIN_ERROR.test(e.message);
                 if (!this.stopped) {
                     this.log(`session ended: ${e.message}`);
                 }
             }
-            // releases socket and timers if the session failed halfway
-            this.teardown();
+            // releases socket and timers if the session failed halfway; while stopping,
+            // stop() does that after it has released the device over the same link
             if (!this.stopped) {
+                this.teardown();
                 this.adapter.setState('info.connection', false, true);
-                this.adapter.setState('info.status', 'waiting for device...', true);
+                this.adapter.setState(
+                    'info.status',
+                    loginFailed
+                        ? `login rejected, check username, password and user rights (next attempt in ${LOGIN_RETRY / 60000} min)`
+                        : 'waiting for device...',
+                    true,
+                );
                 await new Promise(r => {
-                    this.reconnectTimer = this.adapter.setTimeout(r, 5000);
+                    this.reconnectTimer = this.adapter.setTimeout(r, loginFailed ? LOGIN_RETRY : 5000);
                 });
             }
         }
@@ -802,10 +830,16 @@ class AuraBridge {
         try {
             dev = await this.findDevice();
         } catch (e) {
+            if (this.stopped) {
+                return;
+            }
             // no SOAP answer: remote USB port switched off or aurad hung
             this.adapter.setState('info.status', `SOAP error: ${e.message}`, true);
             await this.restartAura(`aurad does not answer (${e.message.slice(0, 60)})`);
             throw e;
+        }
+        if (this.stopped) {
+            return;
         }
         if (dev.notFound) {
             this.adapter.setState('info.status', 'USB device not found on box', true);
@@ -814,6 +848,9 @@ class AuraBridge {
         if (dev.status !== '0') {
             const stealAfter = Number(this.cfg.stealAfter) || 0;
             const ourIp = await this.getOurIp();
+            if (this.stopped) {
+                return;
+            }
             if (dev.clientIp && dev.clientIp === ourIp) {
                 // our own crashed session still holds the device
                 this._foreignSince = 0;
@@ -851,6 +888,9 @@ class AuraBridge {
             sock.once('connect', res);
             sock.once('error', rej);
         });
+        if (this.stopped) {
+            return;
+        }
         this.reader = new LinkReader();
         this.reader.onMsg = m => this.onMsg(m);
         const reader = this.reader;
@@ -867,12 +907,18 @@ class AuraBridge {
         // 300 ms make sure the box has parked that connection
         await new Promise(r => this.adapter.setTimeout(r, 300));
         for (let attempt = 0; attempt < 5; attempt++) {
+            if (this.stopped) {
+                return;
+            }
             try {
-                await this.soap('ConnectDevice', { NewDeviceHandle: dev.handle });
-                this.handle = dev.handle;
+                // stop() waits for this to release the device again
+                this.connecting = this.soap('ConnectDevice', { NewDeviceHandle: dev.handle }).then(() => {
+                    this.handle = dev.handle;
+                });
+                await this.connecting;
                 break;
             } catch (e) {
-                if (attempt === 4) {
+                if (attempt === 4 || LOGIN_ERROR.test(e.message)) {
                     throw e;
                 }
                 this.log(
@@ -880,6 +926,9 @@ class AuraBridge {
                 );
                 await new Promise(r => this.adapter.setTimeout(r, (attempt + 1) * 2000));
             }
+        }
+        if (this.stopped) {
+            return;
         }
         const ack = await Promise.race([
             ackP,
@@ -900,6 +949,9 @@ class AuraBridge {
             await this.request(epReset(TAG_SETUP + 2, this.layout.pipeOut), T_EP_RESET);
             await this.request(epReset(TAG_SETUP + 3, this.layout.pipeIn), T_EP_RESET);
             await this.lineSetup();
+            if (this.stopped) {
+                return;
+            }
             this.inErrors = [];
             this.outPending.clear();
             this.inPos.clear();
@@ -918,7 +970,7 @@ class AuraBridge {
             this.log(`Bridge ready on port ${this.cfg.listenPort}`);
         } catch (e) {
             // a refused request leaves the link usable; after a timeout DisconnectDevice could hang aurad
-            if (this.sock === sock && !/timeout|closed/i.test(e.message)) {
+            if (!this.stopped && this.sock === sock && !/timeout|closed/i.test(e.message)) {
                 await this.release().catch(err => this.log(`release failed: ${err.message}`));
             }
             throw e;
@@ -1136,6 +1188,7 @@ class AuraBridge {
 
     teardown() {
         this.ready = false;
+        this.connecting = null;
         if (this.healthTimer) {
             this.adapter.clearInterval(this.healthTimer);
             this.healthTimer = null;
@@ -1184,9 +1237,13 @@ class AuraBridge {
 
     async stop() {
         this.stopped = true;
-        if (this.ready) {
+        // set from ConnectDevice on, also while the session setup is still running
+        if (this.connecting) {
             await within(
-                this.release().catch(e => this.log(`release failed: ${e.message}`)),
+                this.connecting.then(
+                    () => this.release().catch(e => this.log(`release failed: ${e.message}`)),
+                    () => {},
+                ),
                 3000,
             );
         }

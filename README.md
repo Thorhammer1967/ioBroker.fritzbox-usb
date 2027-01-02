@@ -24,6 +24,10 @@ Manufacturer: [AVM FRITZ!Box](https://avm.de/produkte/fritzbox/) — USB remote 
 | Local TCP port | e.g. `9100` → in Zigbee2MQTT: `tcp://<iobroker-ip>:9100` |
 | Listen address | `0.0.0.0` = whole network. The TCP port has **no password**: anyone who can reach it can use the stick. Use a single address or `127.0.0.1` if possible |
 | Baud rate | usually `115200` |
+| Take over device after (s) | take over a device held by another client after this many seconds; `0` = never (default) |
+| Min. interval between auto-restarts (s) | shortest pause between two auto-recovery restarts, 10–3600, default `60` |
+
+**Auto-recovery:** if the box stops answering or the device stays bound, the adapter switches the **USB remote port off and on again** through the FRITZ!Box web interface. This affects the whole box: other devices and clients using the USB remote port (e.g. printers or storage) are disconnected for a moment. A port you have switched off yourself stays off.
 
 ## Supported USB devices
 - CP210x (e.g. many Zigbee and Thread sticks, `10c4:ea60`)
@@ -42,6 +46,13 @@ serial:
 ## Changelog
 ### **WORK IN PROGRESS**
 - Renamed variables flagged by the repository checker as custom wait function
+- The device is no longer connected after the adapter has been stopped
+- No restart is counted or logged while the USB remote port is switched off
+- A busy local TCP port is reported in `info.status` and retried
+- Vendor and product ID are accepted with `0x` prefix and spaces
+- A rejected login is retried only every 15 minutes, to avoid the FRITZ!Box login block
+- Removed an unneeded password decryption
+- README: missing settings and auto-recovery described, corrected translated news
 
 ### 0.4.2 (2026-12-31)
 - Fixed an endless request loop with a wrong password, the login test now always answers

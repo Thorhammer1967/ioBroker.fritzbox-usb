@@ -218,3 +218,164 @@ describe('config values', () => {
         assert.deepStrictEqual(get('', ''), [9100, 60]);
     });
 });
+
+const stubAdapter = (extra = {}) => {
+    const states = {};
+    const logs = [];
+    const add = msg => logs.push(msg);
+    return {
+        states,
+        logs,
+        log: { info: add, warn: add, debug() {} },
+        setState: (id, val) => (states[id] = val),
+        setTimeout: fn => setImmediate(fn),
+        clearTimeout() {},
+        clearInterval() {},
+        delay: async () => {},
+        ...extra,
+    };
+};
+const device = { handle: '1', status: '0' };
+
+describe('stop during a session', () => {
+    // a session against a fake data link; stop() is called while "during" is pending
+    const run = async during => {
+        const calls = [];
+        const net = require('node:net');
+        const original = net.createConnection;
+        net.createConnection = () => {
+            calls.push('createConnection');
+            const sock = Object.assign(new EventEmitter(), {
+                setNoDelay() {},
+                write() {},
+                destroy: () => calls.push('destroy'),
+            });
+            setImmediate(() => sock.emit('connect'));
+            return sock;
+        };
+        const bridge = new AuraBridge(stubAdapter(), { vid: '10c4', pid: 'ea60' });
+        let stopping;
+        const stopAt = name => {
+            if (name === during) {
+                stopping = bridge.stop();
+            }
+        };
+        bridge.findDevice = async () => {
+            stopAt('findDevice');
+            return device;
+        };
+        bridge.soap = async action => {
+            calls.push(action);
+            await null; // the request is under way
+            stopAt(action);
+        };
+        try {
+            await bridge.session();
+            await stopping;
+        } finally {
+            net.createConnection = original;
+        }
+        return calls;
+    };
+    it('does not connect the device any more', async () => {
+        assert.deepStrictEqual(await run('findDevice'), []);
+    });
+    it('releases a device whose ConnectDevice was under way, before dropping the link', async () => {
+        assert.deepStrictEqual(await run('ConnectDevice'), [
+            'createConnection',
+            'ConnectDevice',
+            'DisconnectDevice',
+            'destroy',
+        ]);
+    });
+});
+
+describe('restart report', () => {
+    it('counts and logs nothing while the USB remote port is switched off', async () => {
+        const original = { getAura: FritzWeb.prototype.getAura, logout: FritzWeb.prototype.logout };
+        FritzWeb.prototype.getAura = async () => ({ enabled: '0' });
+        FritzWeb.prototype.logout = async () => {};
+        const adapter = stubAdapter();
+        const bridge = new AuraBridge(adapter, {});
+        try {
+            await bridge.restartAura('test');
+            await bridge.restartAura('test');
+        } finally {
+            Object.assign(FritzWeb.prototype, original);
+        }
+        assert.strictEqual(bridge.restarts, 0);
+        assert.strictEqual(adapter.states['info.restarts'], undefined);
+        assert.deepStrictEqual(adapter.logs, []);
+    });
+});
+
+describe('busy TCP port', () => {
+    it('reports it in info.status and tries again', async () => {
+        const net = require('node:net');
+        const blocker = net.createServer();
+        await new Promise(r => blocker.listen(0, '127.0.0.1', r));
+        let status;
+        const adapter = stubAdapter({
+            setTimeout: fn => {
+                status = adapter.states['info.status'];
+                blocker.close(fn);
+            },
+        });
+        const bridge = new AuraBridge(adapter, { listenPort: blocker.address().port, listenHost: '127.0.0.1' });
+        bridge.connectLoop = () => {};
+        await bridge.start();
+        assert.match(status, /cannot open TCP port .*EADDRINUSE/);
+        assert.strictEqual(bridge.tcpServer.listening, true);
+        bridge.tcpServer.close();
+    });
+});
+
+describe('vendor and product ID', () => {
+    it('accepts a 0x prefix, spaces and a missing leading zero', async () => {
+        const bridge = new AuraBridge({}, { vid: ' 0x403 ', pid: ' 0X6001 ' });
+        bridge.soap = async action =>
+            action === 'GetListInfo'
+                ? { NewNumber: '1' }
+                : { NewHardwareId: '0x0403;0x6001;0x0600', NewDeviceHandle: '7', NewStatus: '0' };
+        assert.strictEqual((await bridge.findDevice()).handle, '7');
+    });
+});
+
+describe('wrong password', () => {
+    it('tries ConnectDevice once, then pauses long and says so', async () => {
+        const net = require('node:net');
+        const original = net.createConnection;
+        net.createConnection = () => {
+            const sock = Object.assign(new EventEmitter(), { setNoDelay() {}, write() {}, destroy() {} });
+            setImmediate(() => sock.emit('connect'));
+            return sock;
+        };
+        const pauses = [];
+        let connects = 0;
+        const adapter = stubAdapter({
+            setTimeout: (fn, ms) => {
+                if (ms > 10000) {
+                    pauses.push(ms);
+                    bridge.stopped = true;
+                }
+                setImmediate(fn);
+            },
+        });
+        const bridge = new AuraBridge(adapter, {});
+        bridge.findDevice = async () => device;
+        bridge.soap = async () => {
+            if (++connects > 1) {
+                bridge.stopped = true;
+            }
+            throw new Error('ConnectDevice: HTTP 401 (login rejected, check username and password)');
+        };
+        try {
+            await bridge.connectLoop();
+        } finally {
+            net.createConnection = original;
+        }
+        assert.strictEqual(connects, 1);
+        assert.deepStrictEqual(pauses, [15 * 60000]);
+        assert.match(adapter.states['info.status'], /login rejected/);
+    });
+});
