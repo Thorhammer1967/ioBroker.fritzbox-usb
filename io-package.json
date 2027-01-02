@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "fritzbox-usb",
-    "version": "0.4.3",
+    "version": "0.4.4",
     "desc": {
       "en": "Exposes a USB device connected to the FRITZ!Box USB remote port (AURA) as a local TCP port. Based on novag/ha-fritzbox-usb-bridge (MIT).",
       "de": "Stellt ein USB-Gerät am FRITZ!Box USB-Fernanschluss (AURA) als lokalen TCP-Port bereit. Basierend auf novag/ha-fritzbox-usb-bridge (MIT).",
@@ -52,6 +52,19 @@
       "config": "json"
     },
     "news": {
+      "0.4.4": {
+        "en": "Corrected the German release notes of version 0.4.3",
+        "de": "Die deutschen Versionshinweise 0.4.3 wurden korrigiert",
+        "ru": "Исправлены примечания к выпуску версии 0.4.3 на немецком языке",
+        "pt": "Corrigidas as notas alemãs da versão 0.4.3",
+        "nl": "De Duitse releasenotes van versie 0.4.3 gecorrigeerd",
+        "fr": "Les notes de sortie allemandes de la version 0.4.3 ont été corrigées",
+        "it": "Corrette le note in tedesco della versione 0.4.3",
+        "es": "Ha corregido las notas de la versión 0.4.3 en alemán",
+        "pl": "Poprawiono niemieckie informacje o wydaniu wersji 0.4.3",
+        "uk": "Виправлено німецькі примітки до випуску версії 0.4.3",
+        "zh-cn": "更正了版本 0.4.3 的德语发行说明"
+      },
       "0.4.3": {
         "en": "Renamed variables flagged by the repository checker as custom wait function\nThe device is no longer connected after the adapter has been stopped\nNo restart is counted or logged while the USB remote port is switched off\nA busy local TCP port is reported in `info.status` and retried\nVendor and product ID are accepted with `0x` prefix and spaces\nA rejected login is retried only every 15 minutes, to avoid the FRITZ!Box login block\nRemoved an unneeded password decryption\nREADME: missing settings and auto-recovery described, corrected translated news",
         "de": "Variablen umbenannt, die der Repository-Checker als eigene Warte-Funktion gemeldet hat\nNach dem Stoppen des Adapters wird das Gerät nicht mehr verbunden\nBei ausgeschaltetem USB-Fernanschluss wird kein Neustart mehr gezählt oder protokolliert\nEin belegter lokaler TCP-Port wird in `info.status` gemeldet und erneut versucht\nHersteller- und Produkt-ID dürfen mit `0x` und Leerzeichen eingegeben werden\nEine abgelehnte Anmeldung wird nur alle 15 Minuten wiederholt, um die Anmeldesperre der FRITZ!Box zu vermeiden\nUnnötige Passwort-Entschlüsselung entfernt\nREADME: fehlende Einstellungen und Auto-Recovery beschrieben, übersetzte News korrigiert",
@@ -129,19 +142,6 @@
         "pl": "Ponowna publikacja w npm (rozwiązano konflikt wersji oczekującej)",
         "uk": "Повторна публікація в npm (усунуто конфлікт проміжної версії)",
         "zh-cn": "重新发布到 npm（已解决暂存版本冲突）"
-      },
-      "0.3.0": {
-        "en": "ioBroker review compliance: English log/status texts, i18n admin labels, connectionType=local, node>=22, registerUsedResource for TCP port, English README",
-        "de": "ioBroker-Review konform: englische Logs/Statustexte, i18n Admin-Labels, connectionType=local, node>=22, registerUsedResource für TCP-Port, englisches README",
-        "ru": "Соответствие требованиям проверки ioBroker: английские тексты журнала и статуса, перевод настроек, connectionType=local, node>=22, регистрация TCP-порта, README на английском",
-        "pt": "Conformidade com a revisão do ioBroker: registos e estados em inglês, etiquetas de administração traduzidas, connectionType=local, node>=22, registo da porta TCP, README em inglês",
-        "nl": "Aangepast aan de ioBroker-review: Engelse log- en statusteksten, vertaalde beheerlabels, connectionType=local, node>=22, registratie van de TCP-poort, Engelse README",
-        "fr": "Conformité à la revue ioBroker : journaux et états en anglais, libellés d'administration traduits, connectionType=local, node>=22, déclaration du port TCP, README en anglais",
-        "it": "Conformità alla revisione ioBroker: log e stati in inglese, etichette di amministrazione tradotte, connectionType=local, node>=22, registrazione della porta TCP, README in inglese",
-        "es": "Cumplimiento de la revisión de ioBroker: registros y estados en inglés, etiquetas de administración traducidas, connectionType=local, node>=22, registro del puerto TCP, README en inglés",
-        "pl": "Zgodność z przeglądem ioBroker: angielskie logi i statusy, przetłumaczone etykiety ustawień, connectionType=local, node>=22, rejestracja portu TCP, README po angielsku",
-        "uk": "Відповідність вимогам перевірки ioBroker: англійські тексти журналу та статусу, переклад налаштувань, connectionType=local, node>=22, реєстрація TCP-порту, README англійською",
-        "zh-cn": "符合 ioBroker 审核要求：日志和状态文本改为英文、管理界面标签翻译、connectionType=local、node>=22、登记 TCP 端口、英文 README"
       }
     },
     "extIcon": "https://raw.githubusercontent.com/Thorhammer1967/ioBroker.fritzbox-usb/master/admin/fritzbox-usb.svg",

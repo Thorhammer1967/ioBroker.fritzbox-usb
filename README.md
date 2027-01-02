@@ -44,7 +44,7 @@ serial:
 ```
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 0.4.4 (2027-01-02)
 - Corrected the German release notes of version 0.4.3
 
 ### 0.4.3 (2027-01-02)
