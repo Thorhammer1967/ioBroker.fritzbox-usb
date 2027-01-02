@@ -44,7 +44,7 @@ serial:
 ```
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 0.4.3 (2027-01-02)
 - Renamed variables flagged by the repository checker as custom wait function
 - The device is no longer connected after the adapter has been stopped
 - No restart is counted or logged while the USB remote port is switched off

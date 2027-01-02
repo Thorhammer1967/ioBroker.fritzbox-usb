@@ -1,6 +1,6 @@
 {
   "name": "iobroker.fritzbox-usb",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Exposes a FRITZ!Box USB remote port (AURA) device as a local TCP port, based on novag/ha-fritzbox-usb-bridge (MIT)",
   "author": "Thorhammer1967 <junk-alles@t-online.de>",
   "license": "MIT",
