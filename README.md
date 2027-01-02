@@ -44,6 +44,9 @@ serial:
 ```
 
 ## Changelog
+### **WORK IN PROGRESS**
+- Corrected the German release notes of version 0.4.3
+
 ### 0.4.3 (2027-01-02)
 - Renamed variables flagged by the repository checker as custom wait function
 - The device is no longer connected after the adapter has been stopped
